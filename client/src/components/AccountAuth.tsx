@@ -80,7 +80,9 @@ export default function AccountAuth({ k }: { k: KoboState }) {
           </div>
         </div>
         <p className="fine-print left">
-          This is a sandbox platform. No real funds are received or sent.
+          Mobile Money deposits and withdrawals are submitted as requests for
+          manual review. A deposit is not credited until an administrator
+          approves it; withdrawal requests are not transfers.
         </p>
       </div>
       <div className="auth-card">

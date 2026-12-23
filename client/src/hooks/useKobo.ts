@@ -20,8 +20,8 @@ export function useKobo() {
     refetchInterval: 15000,
   });
   const lockMutation = trpc.vault.lock.useMutation();
-  const topUpMutation = trpc.vault.topUp.useMutation();
-  const withdrawMutation = trpc.vault.withdraw.useMutation();
+  const depositMutation = trpc.vault.submitDeposit.useMutation();
+  const withdrawalRequestMutation = trpc.vault.requestWithdrawal.useMutation();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -68,21 +68,38 @@ export function useKobo() {
         "Enter a valid Uganda number, for example +256700123456."
       );
   }
-  async function topUp(amount: number, phone: string, requestId: string) {
+  async function submitDeposit(
+    network: "mtn" | "airtel",
+    amount: number,
+    phone: string,
+    transactionId: string
+  ) {
     requireLogin();
     validateMoney(amount, phone);
-    const result = await topUpMutation.mutateAsync({
+    await depositMutation.mutateAsync({
+      network,
       amount,
       phone,
-      requestId,
+      transactionId,
     });
     await refreshAfterSuccess();
-    return result.status;
   }
-  async function withdraw(amount: number, phone: string, requestId: string) {
+  async function requestWithdrawal(
+    network: "mtn" | "airtel",
+    amount: number,
+    phone: string,
+    registeredName: string,
+    requestId: string
+  ) {
     requireLogin();
     validateMoney(amount, phone);
-    await withdrawMutation.mutateAsync({ amount, phone, requestId });
+    await withdrawalRequestMutation.mutateAsync({
+      network,
+      amount,
+      phone,
+      registeredName,
+      requestId,
+    });
     await refreshAfterSuccess();
   }
   return {
@@ -95,8 +112,8 @@ export function useKobo() {
     plans,
     mode: catalog.data?.mode ?? "sandbox",
     lock,
-    topUp,
-    withdraw,
+    submitDeposit,
+    requestWithdrawal,
     loadingAccount: !!auth.user && account.isLoading,
     accountError: account.error,
     retry: account.refetch,

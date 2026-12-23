@@ -1,10 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 
 const testPassword = "Test-Only-KoboValt-2026!";
-const admin = () =>
-  JSON.parse(readFileSync("/tmp/kobovalt-e2e-admin.json", "utf8"));
+const adminEmail = "brightreachstudio7@gmail.com";
+test.describe.configure({ mode: "serial" });
 async function login(
   page: import("@playwright/test").Page,
   identifier: string,
@@ -47,90 +46,77 @@ async function savePackages(page: import("@playwright/test").Page) {
   );
 }
 
-test("email signup, session persistence, top-up and protected vault activation", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(page.getByTestId("catalog-count")).toHaveText("10");
-  await page
-    .getByTestId("home-package-kobo-14")
-    .getByRole("button", { name: "Lock now" })
-    .click();
-  await expect(page).toHaveURL(/\/account\?auth=login/);
-  await page.getByRole("button", { name: "Sign Up", exact: true }).click();
-  await page.getByLabel("Full name").fill("E2E Savings User");
-  await page
-    .getByLabel("Email or phone", { exact: true })
-    .fill("saver-e2e@example.invalid");
+test("manual Mobile Money deposit is credited only after permanent-admin approval", async ({ page }) => {
+  const txId = `E2E-MOMO-${Date.now()}`;
+  await page.goto("/account?auth=signup");
+  await page.getByLabel("Full name").fill("KoboValt Permanent Admin");
+  await page.getByLabel("Email or phone", { exact: true }).fill(adminEmail);
   await page.getByLabel("Password", { exact: true }).fill(testPassword);
   await page.getByLabel("Confirm password").fill(testPassword);
-  await page
-    .getByRole("button", { name: "Create account", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Sign out", exact: true })
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Admin Control", exact: true })
-  ).toHaveCount(0);
-  await page.reload();
-  await expect(
-    page.getByRole("button", { name: "Sign out", exact: true })
-  ).toBeVisible();
-  await expect(page.getByText("KoboValt Sandbox", { exact: true })).toHaveCount(
-    0
-  );
-  await page.getByRole("button", { name: "Top up", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(
-    dialog.getByText("KoboValt Sandbox", { exact: true })
-  ).toBeVisible();
-  await dialog.getByLabel("Amount (UGX)").fill("25000");
-  await dialog.getByLabel("Your Mobile Money number").fill("+256700123456");
-  await dialog
-    .getByRole("button", { name: "Simulate verified top-up" })
-    .click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("UGX 25,000", { exact: true })).toBeVisible();
-  await page.goto("/");
-  await page
-    .getByTestId("home-package-kobo-14")
-    .getByRole("button", { name: "Lock now" })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Confirm & lock funds" })
-    .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.goto("/active-plans");
-  await expect(
-    page.getByRole("heading", { name: "Spark", exact: true })
-  ).toBeVisible();
-  await expect(
-    page.getByText("Locked until countdown ends", { exact: true })
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Bottom navigation" }).getByRole("link", { name: "Admin Control", exact: true })).toBeVisible();
+
+  await page.goto("/admin");
+  await page.getByLabel("MTN receiving number").fill("+256700000007");
+  await page.getByLabel("MTN registered name").fill("KoboValt Test Receiver");
+  await page.getByLabel("Airtel receiving number").fill("+256750000007");
+  await page.getByLabel("Airtel registered name").fill("KoboValt Test Airtel");
+  await page.getByLabel("Customer payment instructions").fill("Send Mobile Money and submit its transaction ID for manual review.");
+  const [settingsResponse] = await Promise.all([
+    page.waitForResponse(r => r.url().includes("vault.savePaymentDetails") && r.request().method() === "POST"),
+    page.getByRole("button", { name: "Save receiving details" }).click(),
+  ]);
+  expect(settingsResponse.status()).toBe(200);
   await page.goto("/account");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Log in", exact: true })
-  ).toBeVisible();
-  await page
-    .getByLabel("Email or phone", { exact: true })
-    .fill("saver-e2e@example.invalid");
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("Incorrect-Password!");
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: "Invalid identifier or password" })
-  ).toBeVisible();
+
+  await page.goto("/account?auth=signup");
+  await page.getByLabel("Full name").fill("E2E Savings User");
+  await page.getByLabel("Email or phone", { exact: true }).fill("saver-e2e@example.invalid");
   await page.getByLabel("Password", { exact: true }).fill(testPassword);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Sign out", exact: true })
-  ).toBeVisible();
+  await page.getByLabel("Confirm password").fill(testPassword);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Admin Control", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Top up", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("KoboValt Test Receiver · +256700000007", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("KoboValt Test Airtel · +256750000007", { exact: true })).toBeVisible();
+  await dialog.getByLabel("Network").selectOption("mtn");
+  await dialog.getByLabel("Amount (UGX)").fill("25000");
+  await dialog.getByLabel("Sender Mobile Money phone").fill("+256700123456");
+  await dialog.getByLabel("Mobile Money transaction ID").fill(txId);
+  await dialog.getByRole("button", { name: "Submit for manual review" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/pending admin review; your balance has not been credited/i)).toBeVisible();
+  const beforeApproval = await page.request.get("/api/trpc/vault.account?input=%7B%22json%22%3Anull%7D");
+  expect(beforeApproval.status()).toBe(200);
+  expect((await beforeApproval.json()).result.data.json.wallet.fundingBalance).toBe(0);
+
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await login(page, adminEmail, testPassword);
+  await page.goto("/admin");
+  const deposit = page.locator(".activity-row").filter({ hasText: txId });
+  await expect(deposit).toBeVisible();
+  await deposit.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(deposit.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(deposit).toContainText("approved");
+
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await login(page, "saver-e2e@example.invalid", testPassword);
+  await page.reload();
+  const afterApproval = await page.request.get("/api/trpc/vault.account?input=%7B%22json%22%3Anull%7D");
+  expect((await afterApproval.json()).result.data.json.wallet.fundingBalance).toBe(25000);
+  await page.goto("/");
+  await page.getByTestId("home-package-kobo-14").getByRole("button", { name: "Lock now" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm & lock funds" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto("/active-plans");
+  await expect(page.getByRole("heading", { name: "Spark", exact: true })).toBeVisible();
 });
 
 test("phone signup and password login persist an ordinary user session", async ({
@@ -161,15 +147,13 @@ test("phone signup and password login persist an ordinary user session", async (
 test("permanent admin login returns admin role, shows four tabs and manages packages", async ({
   page,
 }) => {
-  const credentials = admin();
-  expect(credentials.email).toBe("brightreachstudio7@gmail.com");
-  await login(page, credentials.email, credentials.password);
+  await login(page, adminEmail, testPassword);
   const me = await page.request.get(
     "/api/trpc/auth.me?input=%7B%22json%22%3Anull%7D"
   );
   expect(me.status()).toBe(200);
   expect((await me.json()).result.data.json).toMatchObject({
-    email: "brightreachstudio7@gmail.com",
+    email: adminEmail,
     role: "admin",
   });
   const bottomNav = page.getByRole("navigation", { name: "Bottom navigation" });
@@ -241,7 +225,7 @@ test("permanent admin login returns admin role, shows four tabs and manages pack
   const security = page.getByRole("dialog");
   await security
     .getByLabel("Current password", { exact: true })
-    .fill(credentials.password);
+    .fill(testPassword);
   const rotated = "Rotated-Admin-Test-Password-2026!";
   await security.getByLabel("New password", { exact: true }).fill(rotated);
   await security
@@ -252,7 +236,7 @@ test("permanent admin login returns admin role, shows four tabs and manages pack
     .click();
   await expect(security).toHaveCount(0);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await login(page, credentials.email, rotated);
+  await login(page, adminEmail, rotated);
 });
 
 test("unauthenticated APIs and forged signup roles are rejected", async ({

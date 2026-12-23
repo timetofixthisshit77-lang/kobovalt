@@ -15,6 +15,7 @@ import { trpc } from "@/lib/trpc";
 import { calculatePayout, type Plan } from "@shared/vault";
 import type { KoboState } from "@/hooks/useKobo";
 import PackageEditor, { getPackageErrors } from "@/components/PackageEditor";
+import AdminMoneyPanel from "@/components/AdminMoneyPanel";
 import { toast } from "sonner";
 import { ugx } from "@/lib/demo";
 
@@ -255,8 +256,8 @@ export default function Admin({ k }: { k: KoboState }) {
         <div>
           <h1>A thoughtful platform, by design.</h1>
           <p>
-            Manage your packages and payment settings. Processing stays fully
-            automated.
+            Manage your packages and receiving Mobile Money details. Deposits
+            and withdrawals are reviewed manually.
           </p>
           <p className="admin-identity">
             Signed in as{" "}
@@ -323,66 +324,7 @@ export default function Admin({ k }: { k: KoboState }) {
 
       {draft && (
         <>
-          <section className="admin-payment">
-            <div>
-              <span className="section-kicker">PAYMENT SETTINGS</span>
-              <h2>
-                <Smartphone size={20} /> Mobile Money recipient
-              </h2>
-              <p>These details appear only inside the Account Top Up dialog.</p>
-            </div>
-            <div className="admin-fields">
-              <label className="field-label" htmlFor="admin-account-name">
-                Account name
-                <input
-                  id="admin-account-name"
-                  data-testid="admin-account-name"
-                  value={draft.accountName}
-                  disabled={pending}
-                  required
-                  maxLength={120}
-                  placeholder="Your account name"
-                  aria-invalid={
-                    !draft.accountName.trim() || draft.accountName.length > 120
-                  }
-                  onChange={event =>
-                    editDraft(current => ({
-                      ...current,
-                      accountName: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className="field-label" htmlFor="admin-phone">
-                Phone number
-                <input
-                  id="admin-phone"
-                  data-testid="admin-phone"
-                  value={draft.phone}
-                  disabled={pending}
-                  required
-                  maxLength={32}
-                  placeholder="+256700123456"
-                  type="tel"
-                  onChange={event =>
-                    editDraft(current => ({
-                      ...current,
-                      phone: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-            </div>
-          </section>
-          <div className="info-note wide">
-            <ShieldCheck size={17} />
-            <p>
-              <strong>Sandbox processing is active.</strong> Recipient settings
-              do not connect a real payment provider. Real payments require a
-              verified provider integration and secure credentials. No deposits
-              or payouts are reviewed in a queue.
-            </p>
-          </div>
+          <AdminMoneyPanel />
 
           <section className="admin-package-section">
             <div className="section-heading admin-editor-heading">

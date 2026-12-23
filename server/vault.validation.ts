@@ -32,3 +32,14 @@ export const topUpInput = z.object({ amount: moneyInput, phone: phoneInput, requ
 export const withdrawInput = topUpInput.extend({ amount: moneyInput.min(5000) }).strict();
 export type LockInput = z.infer<typeof lockInput>;
 export type SettingsInput = z.input<typeof settingsInput>;
+
+export const networkInput = z.enum(["mtn", "airtel"]);
+export const paymentDetailsInput = z.object({
+  mtnNumber: phoneInput, mtnName: z.string().trim().min(1).max(120),
+  airtelNumber: phoneInput, airtelName: z.string().trim().min(1).max(120),
+  instructions: z.string().trim().min(1).max(2000),
+}).strict();
+export const submitDepositInput = z.object({ network: networkInput, amount: moneyInput, phone: phoneInput, transactionId: z.string().trim().min(4).max(100).regex(/^[A-Za-z0-9_-]+$/) }).strict();
+export const requestWithdrawalInput = z.object({ network: networkInput, amount: moneyInput.min(5000), phone: phoneInput, registeredName: z.string().trim().min(1).max(120), requestId: requestIdInput }).strict();
+export const requestIdOnly = z.object({ id: z.string().uuid() }).strict();
+export const markPaidInput = z.object({ id: z.string().uuid(), payoutTransactionId: z.string().trim().min(4).max(100).regex(/^[A-Za-z0-9_-]+$/) }).strict();

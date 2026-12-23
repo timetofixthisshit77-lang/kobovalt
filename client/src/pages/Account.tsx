@@ -38,46 +38,29 @@ export default function Account({ k }: { k: KoboState }) {
           <span className="tiny-square" /> YOUR PERSONAL SPACE
         </span>
         <span className="live-label">
-          <ShieldCheck size={14} />
-          {k.mode === "sandbox" ? "Sandbox account" : "Verified account"}
+          <ShieldCheck size={14} /> Mobile Money requests reviewed manually
         </span>
       </div>
       <div className="page-title">
         <div>
           <h1>A clear view of your money.</h1>
           <p>
-            Manage your balance, fund your next vault, and enjoy what time has
+            Manage your balance, request a deposit, and enjoy what time has
             unlocked.
           </p>
         </div>
-        {k.user ? (
-          <button className="button secondary" onClick={() => k.logout()}>
-            Sign out <LogOut size={14} />
-          </button>
-        ) : (
-          <button className="button secondary" onClick={() => startLogin()}>
-            Sign in <ArrowUpRight size={14} />
-          </button>
-        )}
+        <button className="button secondary" onClick={() => k.logout()}>
+          Sign out <LogOut size={14} />
+        </button>
       </div>
       <div className="account-profile">
-        <span className="avatar">
-          {k.user ? (k.user.name?.[0] ?? "K") : "KV"}
-        </span>
+        <span className="avatar">{k.user.name?.[0] ?? "K"}</span>
         <div>
-          <strong>
-            {k.isDemo
-              ? "Your demo portfolio"
-              : (k.user?.name ?? "Your account")}
-          </strong>
-          <p>
-            {k.isDemo
-              ? "Illustrative funds · No real money"
-              : (k.user?.email ?? "Connected with secure account login")}
-          </p>
+          <strong>{k.user.name ?? "Your account"}</strong>
+          <p>{k.user.email ?? "Connected with secure account login"}</p>
         </div>
         <span className="small-tag">
-          {k.isDemo ? "DEMO" : k.user?.role === "admin" ? "ADMIN" : "MEMBER"}
+          {k.user.role === "admin" ? "ADMIN" : "MEMBER"}
         </span>
       </div>
       <div className="account-security">
@@ -93,39 +76,38 @@ export default function Account({ k }: { k: KoboState }) {
         <article className="funding-card">
           <div className="wallet-card-head">
             <span>
-              <Wallet size={17} />
-              Top-up balance
+              <Wallet size={17} /> Top-up balance
             </span>
             <span className="small-tag">UGX</span>
           </div>
           <strong>{ugx(wallet?.fundingBalance ?? 0)}</strong>
-          <p>Ready to fund your next savings term.</p>
+          <p>
+            Funds are added only after an administrator approves your deposit
+            request.
+          </p>
           <button
             className="button primary"
             disabled={k.loadingAccount}
             onClick={() => setDialog("topup")}
           >
-            <Plus size={16} />
-            Top up <ArrowUpRight size={16} />
+            <Plus size={16} /> Top up <ArrowUpRight size={16} />
           </button>
         </article>
         <article className="payout-card">
           <div className="wallet-card-head">
             <span>
-              <CheckCircle2 size={17} />
-              Withdrawable payout balance
+              <CheckCircle2 size={17} /> Withdrawable payout balance
             </span>
             <span className="small-tag">UNLOCKED</span>
           </div>
           <strong>{ugx(wallet?.payoutBalance ?? 0)}</strong>
-          <p>Only matured vault payouts. Yours to withdraw.</p>
+          <p>Only matured vault payouts. Yours to request.</p>
           <button
             className="button gold-button"
             disabled={(wallet?.payoutBalance ?? 0) < 5000}
             onClick={() => setDialog("withdrawal")}
           >
-            <ArrowUpRight size={16} />
-            Withdraw payout
+            <ArrowUpRight size={16} /> Withdraw payout
           </button>
         </article>
       </div>
@@ -173,11 +155,7 @@ export default function Account({ k }: { k: KoboState }) {
               </span>
               <div>
                 <strong>{labels[t.type]}</strong>
-                <small>
-                  {k.mode === "sandbox"
-                    ? "Sandbox transaction"
-                    : "Verified transaction"}
-                </small>
+                <small>{t.status}</small>
               </div>
             </div>
             <span className="activity-date">
@@ -200,17 +178,17 @@ export default function Account({ k }: { k: KoboState }) {
           <div className="empty-state">
             <CreditCard size={25} />
             <h3>Your story starts here.</h3>
-            <p>Add funds to see your first transaction.</p>
+            <p>Submit a deposit request to begin.</p>
           </div>
         )}
       </div>
       <div className="info-note wide">
         <Smartphone size={17} />
         <p>
-          {k.mode === "sandbox"
-            ? "This environment uses simulated Mobile Money payments. Do not send real money. Production top-ups require a connected provider with verified payment confirmations."
-            : "Top-ups are confirmed by your payment provider. Payment instructions are available only when you open Top Up."}{" "}
-          Payouts cannot be reinvested. Minimum withdrawal: UGX 5,000.
+          Deposit requests remain pending until reviewed and approved by an
+          administrator; submitting does not credit your balance. Withdrawal
+          requests await manual review and payout; no transfer occurs on
+          submission. Minimum withdrawal: UGX 5,000.
         </p>
       </div>
       <MoneyDialog kind={dialog} k={k} close={() => setDialog(null)} />

@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
@@ -21,7 +21,16 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
   const context = (account: TrpcContext["user"] = user): TrpcContext => ({ user: account, req: { headers: {} } as never, res: {} as never });
   const caller = () => appRouter.createCaller(context()).vault;
   const admin = () => appRouter.createCaller(context({ ...user, role: "admin" })).vault;
-  const topup = (amount: number, requestId = randomUUID()) => caller().topUp({ amount, phone: "+256700000000", requestId });
+  const topup = async (amount: number, transactionId = randomUUID()) => {
+    const request = await caller().submitDeposit({ network: "mtn", amount, phone: "+256700000000", transactionId });
+    await admin().approveDeposit({ id: request.id });
+    return { status: "approved" as const, reference: request.id };
+  };
+  const withdraw = async (amount: number, requestId = randomUUID()) => {
+    const request = await caller().requestWithdrawal({ network: "mtn", amount, phone: "+256700000000", registeredName: "Isolated User", requestId });
+    if (request.status === "pending") await admin().markWithdrawalPaid({ id: request.id, payoutTransactionId: `test-${requestId}` });
+    return { status: "paid" as const, reference: request.id };
+  };
   const lockTerms = (days: number, requestId = randomUUID()) => {
     const plan = DEFAULT_PLANS.find(plan => plan.days === days) ?? DEFAULT_PLANS[0]!;
     return { packageId: plan.id, days, expectedAmount: plan.amount, expectedPayout: plan.payout, requestId };
@@ -53,7 +62,7 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     const result = await appRouter.createCaller(context(null)).vault.catalog();
     expect(result).toEqual({ plans: DEFAULT_PLANS, mode: "sandbox" });
     expect(result.plans.map(plan => plan.days)).toEqual([...DAYS]);
-    expect(await caller().paymentDetails()).toEqual({ accountName: "KoboValt Sandbox", phone: "+256 700 000 000", mode: "sandbox" });
+    expect(await caller().paymentDetails()).toEqual({ mtnNumber: "", mtnName: "", airtelNumber: "", airtelName: "", instructions: "" });
     const resultAccount = await caller().account();
     expect(resultAccount.wallet).toEqual({ fundingBalance: 0, payoutBalance: 0, totalLocked: 0, totalUnlocked: 0 });
     expect(Object.keys(resultAccount).sort()).toEqual(["mode", "serverTime", "transactions", "vaults", "wallet"]);
@@ -62,8 +71,8 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     const guest = appRouter.createCaller(context(null)).vault;
     await expect(guest.account()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(guest.lock(lockTerms(28))).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    await expect(guest.topUp({ amount: 5000, phone: "+256700000000", requestId: randomUUID() })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    await expect(guest.withdraw({ amount: 5000, phone: "+256700000000", requestId: randomUUID() })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(guest.submitDeposit({ network: "mtn", amount: 5000, phone: "+256700000000", transactionId: randomUUID() })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(guest.requestWithdrawal({ network: "mtn", amount: 5000, phone: "+256700000000", registeredName: "Isolated User", requestId: randomUUID() })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(guest.paymentDetails()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(caller().adminSettings()).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(caller().adminOverview()).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -80,8 +89,8 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
   it("rejects fractional money, negative credits, subminimum withdrawal and extra trust fields", async () => {
     await expect(topup(5000.1)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(topup(-5000)).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(caller().withdraw({ amount: 4999, phone: "+256700000000", requestId: randomUUID() })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(caller().topUp({ amount: 5000, phone: "+256700000000", requestId: randomUUID(), txid: "not-proof" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller().requestWithdrawal({ network: "mtn", amount: 4999, phone: "+256700000000", registeredName: "Isolated User", requestId: randomUUID() })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller().submitDeposit({ network: "mtn", amount: 5000, phone: "+256700000000", transactionId: randomUUID(), txid: "not-proof" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller().lock({ ...lockTerms(28), amount: 1, role: "admin" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller().lock({ days: 28, requestId: randomUUID() } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller().lock({ ...lockTerms(28), expectedAmount: undefined } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -97,17 +106,17 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     }
     expect((await caller().account()).wallet.fundingBalance).toBe(0);
   });
-  it("credits concurrent duplicate sandbox topups only once and detects payload reuse", async () => {
+  it("submits one unique manual deposit and credits only after idempotent admin approval", async () => {
     const requestId = randomUUID();
     const results = await Promise.all(Array.from({ length: 12 }, () => topup(25000, requestId)));
     expect(new Set(results.map(result => result.reference)).size).toBe(1);
-    expect(results.every(result => result.status === "credited")).toBe(true);
+    expect(results.every(result => result.status === "approved")).toBe(true);
     const account = await caller().account();
     expect(account.wallet.fundingBalance).toBe(25000);
     expect(account.transactions.filter(entry => entry.type === "topup")).toHaveLength(1);
-    expect(account.transactions[0]!.status).toBe("sandbox_credited");
+    expect(account.transactions[0]!.status).toBe("approved");
     await expect(topup(25001, requestId)).rejects.toMatchObject({ code: "CONFLICT" });
-    await expect(caller().topUp({ amount: 25000, phone: "+256700000001", requestId })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(caller().submitDeposit({ network: "mtn", amount: 25000, phone: "+256700000001", transactionId: requestId })).rejects.toMatchObject({ code: "CONFLICT" });
   });
   it("prevents concurrent double spending with different lock request IDs", async () => {
     await topup(25000);
@@ -331,9 +340,9 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     expect(Object.values(overview).every(Number.isSafeInteger)).toBe(true);
   });
   it("reports healthy only after real database and migration checks, and HTTP503 on missing migration", async () => {
-    expect(await databaseHealth()).toEqual({ status: "healthy", database: "connected", paymentMode: "sandbox" });
+    expect(await databaseHealth()).toEqual({ status: "healthy", database: "connected", paymentMode: "manual" });
     const response = await fetch(`${base}/api/health`);
-    expect(response.status).toBe(200); expect(await response.json()).toEqual({ status: "healthy", database: "connected", paymentMode: "sandbox" });
+    expect(response.status).toBe(200); expect(await response.json()).toEqual({ status: "healthy", database: "connected", paymentMode: "manual" });
     await db.execute(sql`UPDATE __drizzle_migrations SET hash = 'isolated-test-missing' WHERE hash = ${REQUIRED_VAULT_MIGRATION}`);
     try {
       const unhealthy = await fetch(`${base}/api/health`);

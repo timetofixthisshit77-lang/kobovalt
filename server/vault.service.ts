@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { users, vaultLedger, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
-import { DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type TopUpResponse, type Transaction, type Vault } from "../shared/vault";
+import { users, vaultLedger, vaultMoneyRequests, vaultPaymentDetails, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
+import { DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type Transaction, type Vault } from "../shared/vault";
 import { getDb } from "./db";
-import { paymentMode, requireSandboxPayments } from "./vault.mode";
-import { lockInput, MAX_BALANCE, MAX_MONEY, planInput, settingsInput, type LockInput, type SettingsInput } from "./vault.validation";
+import { paymentMode } from "./vault.mode";
+import { lockInput, MAX_BALANCE, MAX_MONEY, paymentDetailsInput, planInput, requestWithdrawalInput, settingsInput, submitDepositInput, type LockInput, type SettingsInput } from "./vault.validation";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -200,10 +200,23 @@ export async function account(userId: number): Promise<AccountResponse> {
     const [wallet] = await tx.select().from(vaultWallets).where(owner(userId, mode)).for("update");
     const rows = await tx.select().from(vaults).where(and(eq(vaults.userId, userId), eq(vaults.mode, mode))).orderBy(desc(vaults.startTime), asc(vaults.id)).for("update");
     const entries = await tx.select().from(vaultLedger).where(and(eq(vaultLedger.userId, userId), eq(vaultLedger.mode, mode))).orderBy(desc(vaultLedger.createdAt), asc(vaultLedger.id)).for("update");
+    const moneyRequests = await tx.select().from(vaultMoneyRequests)
+      .where(and(eq(vaultMoneyRequests.userId, userId), eq(vaultMoneyRequests.mode, mode)))
+      .orderBy(desc(vaultMoneyRequests.createdAt)).for("update");
+    const transactions = [
+      ...entries.map(toTransaction),
+      ...moneyRequests.map(request => ({
+        id: request.id,
+        type: request.type === "deposit" ? "topup" as const : "withdrawal" as const,
+        amount: request.amount,
+        createdAt: request.createdAt.getTime(),
+        status: request.status,
+      })),
+    ].sort((a, b) => b.createdAt - a.createdAt);
     const totalLocked = rows.filter(vault => vault.status === "active").reduce((sum, vault) => sum + vault.amount, 0);
     const totalUnlocked = rows.filter(vault => vault.status === "completed").reduce((sum, vault) => sum + vault.payout, 0);
     if (![totalLocked, totalUnlocked].every(Number.isSafeInteger)) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Account totals exceed safe integer range" });
-    return { wallet: { fundingBalance: wallet!.fundingBalance, payoutBalance: wallet!.payoutBalance, totalLocked, totalUnlocked }, vaults: rows.map(toVault), transactions: entries.map(toTransaction), mode, serverTime };
+    return { wallet: { fundingBalance: wallet!.fundingBalance, payoutBalance: wallet!.payoutBalance, totalLocked, totalUnlocked }, vaults: rows.map(toVault), transactions, mode, serverTime };
   });
 }
 export async function lock(userId: number, input: LockInput): Promise<Vault> {
@@ -234,40 +247,6 @@ export async function lock(userId: number, input: LockInput): Promise<Vault> {
     await tx.insert(vaults).values(vault);
     await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "lock", amount: plan.amount, currency: "UGX", createdAt: now, status: mode === "sandbox" ? "sandbox_locked" : "locked", reference: `lock-${vault.id}`, requestHash, vaultId: vault.id });
     return toVault({ ...vault, completedAt: null });
-  });
-}
-export async function topUp(userId: number, input: { amount: number; phone: string; requestId: string }): Promise<TopUpResponse> {
-  const mode = paymentMode();
-  requireSandboxPayments(mode);
-  return transaction(async tx => {
-    await lockedWallet(tx, userId, mode);
-    const now = Date.now();
-    await matureLocked(tx, userId, mode, now);
-    const ledgerKey = keyFor(userId, mode, "topup", input.requestId);
-    const requestHash = hash(JSON.stringify({ amount: input.amount, phone: input.phone }));
-    const existing = await previous(tx, ledgerKey, requestHash);
-    if (existing) return { status: "credited", reference: existing.reference };
-    const reference = `sandbox-${randomUUID()}`;
-    await credit(tx, userId, mode, "fundingBalance", input.amount);
-    await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "topup", amount: input.amount, currency: "UGX", createdAt: now, status: "sandbox_credited", reference, requestHash, phone: input.phone });
-    return { status: "credited", reference };
-  });
-}
-export async function withdraw(userId: number, input: { amount: number; phone: string; requestId: string }): Promise<{ status: "paid"; reference: string }> {
-  const mode = paymentMode();
-  requireSandboxPayments(mode);
-  return transaction(async tx => {
-    await lockedWallet(tx, userId, mode);
-    const now = Date.now();
-    await matureLocked(tx, userId, mode, now);
-    const ledgerKey = keyFor(userId, mode, "withdrawal", input.requestId);
-    const requestHash = hash(JSON.stringify({ amount: input.amount, phone: input.phone }));
-    const existing = await previous(tx, ledgerKey, requestHash);
-    if (existing) return { status: "paid", reference: existing.reference };
-    await debit(tx, userId, mode, "payoutBalance", input.amount);
-    const reference = `sandbox-${randomUUID()}`;
-    await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "withdrawal", amount: input.amount, currency: "UGX", createdAt: now, status: "sandbox_paid", reference, requestHash, phone: input.phone });
-    return { status: "paid", reference };
   });
 }
 export async function reconcileMaturedVaults(): Promise<number> {
@@ -306,15 +285,124 @@ export async function adminOverview(): Promise<AdminOverviewResponse> {
   return result;
 }
 
-// A signed reference is matched to a persisted server-side intent. Sandbox entries
-// are already credited; callbacks only acknowledge them, never mint money.
-// A real adapter must create pending live intents and atomically settle them here.
-export async function verifyPaymentReference(input: { reference: string; amount: number; currency: "UGX"; mode: PaymentMode }) {
-  requireSandboxPayments(input.mode);
+export async function paymentDetails() {
   const db = await requireDb();
-  const [entry] = await db.select().from(vaultLedger).where(and(eq(vaultLedger.reference, input.reference), eq(vaultLedger.mode, input.mode), eq(vaultLedger.type, "topup"))).limit(1);
-  if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Unknown payment reference" });
-  if (entry.amount !== input.amount || entry.currency !== input.currency) throw new TRPCError({ code: "BAD_REQUEST", message: "Payment does not match the server-side intent" });
-  if (entry.status !== "sandbox_credited") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No implemented gateway can settle this payment" });
-  return { status: "acknowledged" as const, mode: input.mode, reference: input.reference };
+  const [row] = await db.select().from(vaultPaymentDetails).where(eq(vaultPaymentDetails.id, 1)).limit(1);
+  return row
+    ? { mtnNumber: row.mtnNumber, mtnName: row.mtnName, airtelNumber: row.airtelNumber, airtelName: row.airtelName, instructions: row.instructions }
+    : { mtnNumber: "", mtnName: "", airtelNumber: "", airtelName: "", instructions: "" };
 }
+export async function savePaymentDetails(input: unknown) {
+  const parsed = paymentDetailsInput.safeParse(input);
+  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid payment details" });
+  const db = await requireDb();
+  await db.insert(vaultPaymentDetails).values({ id: 1, ...parsed.data }).onDuplicateKeyUpdate({ set: parsed.data });
+  return parsed.data;
+}
+function duplicateKey(error: unknown): boolean {
+  let current = error;
+  for (let attempt = 0; attempt < 4 && current; attempt++) {
+    const item = current as { code?: string; errno?: number; cause?: unknown };
+    if (item.code === "ER_DUP_ENTRY" || item.errno === 1062) return true;
+    current = item.cause;
+  }
+  return false;
+}
+export async function submitDeposit(userId: number, input: unknown) {
+  const parsed = submitDepositInput.safeParse(input);
+  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid deposit request" });
+  const id = randomUUID();
+  const db = await requireDb();
+  try {
+    await db.insert(vaultMoneyRequests).values({
+      id, userId, type: "deposit", mode: paymentMode(), ...parsed.data,
+      requestId: parsed.data.transactionId, status: "pending",
+    });
+  } catch (error) {
+    if (!duplicateKey(error)) throw error;
+    const [prior] = await db.select().from(vaultMoneyRequests)
+      .where(eq(vaultMoneyRequests.transactionId, parsed.data.transactionId)).limit(1);
+    if (prior && prior.userId === userId && prior.amount === parsed.data.amount &&
+      prior.phone === parsed.data.phone && prior.network === parsed.data.network) {
+      return { id: prior.id, status: prior.status };
+    }
+    throw new TRPCError({ code: "CONFLICT", message: "Transaction ID already submitted" });
+  }
+  return { id, status: "pending" as const };
+}
+export async function requestWithdrawal(userId: number, input: unknown) {
+  const parsed = requestWithdrawalInput.safeParse(input);
+  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid withdrawal request" });
+  const mode = paymentMode();
+  const id = randomUUID();
+  return transaction(async tx => {
+    await lockedWallet(tx, userId, mode);
+    await matureLocked(tx, userId, mode, Date.now());
+    const [prior] = await tx.select().from(vaultMoneyRequests)
+      .where(and(eq(vaultMoneyRequests.userId, userId), eq(vaultMoneyRequests.type, "withdrawal"), eq(vaultMoneyRequests.requestId, parsed.data.requestId)))
+      .limit(1).for("update");
+    if (prior) {
+      if (prior.amount !== parsed.data.amount || prior.phone !== parsed.data.phone ||
+        prior.network !== parsed.data.network || prior.registeredName !== parsed.data.registeredName) throw conflict();
+      return { id: prior.id, status: prior.status };
+    }
+    await debit(tx, userId, mode, "payoutBalance", parsed.data.amount);
+    await tx.insert(vaultMoneyRequests).values({ id, userId, type: "withdrawal", mode, ...parsed.data, status: "pending" });
+    return { id, status: "pending" as const };
+  });
+}
+export async function adminMoneyRequests() {
+  const db = await requireDb();
+  const rows = await db.select({ request: vaultMoneyRequests, name: users.name, email: users.email })
+    .from(vaultMoneyRequests).innerJoin(users, eq(users.id, vaultMoneyRequests.userId))
+    .orderBy(desc(vaultMoneyRequests.createdAt));
+  const all = rows.map(row => ({ ...row.request, requester: { name: row.name, email: row.email } }));
+  return {
+    pendingDeposits: all.filter(row => row.type === "deposit" && row.status === "pending"),
+    pendingWithdrawals: all.filter(row => row.type === "withdrawal" && row.status === "pending"),
+    history: all.filter(row => row.status !== "pending"),
+  };
+}
+async function transitionRequest(
+  id: string,
+  type: "deposit" | "withdrawal",
+  status: "approved" | "rejected" | "paid",
+  payoutTransactionId?: string,
+) {
+  return transaction(async tx => {
+    const [request] = await tx.select().from(vaultMoneyRequests)
+      .where(and(eq(vaultMoneyRequests.id, id), eq(vaultMoneyRequests.type, type)))
+      .limit(1).for("update");
+    if (!request) throw new TRPCError({ code: "NOT_FOUND", message: "Money request not found" });
+    if (request.status !== "pending") {
+      const sameTransition = request.status === status &&
+        (status !== "paid" || request.payoutTransactionId === payoutTransactionId);
+      if (sameTransition) return request;
+      throw new TRPCError({ code: "CONFLICT", message: "Request is no longer pending" });
+    }
+    if (status === "paid" && !payoutTransactionId) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Payout transaction reference is required" });
+    }
+    await lockedWallet(tx, request.userId, request.mode);
+    if (type === "deposit" && status === "approved") {
+      await credit(tx, request.userId, request.mode, "fundingBalance", request.amount);
+    }
+    if (type === "withdrawal" && status === "rejected") {
+      await credit(tx, request.userId, request.mode, "payoutBalance", request.amount);
+    }
+    try {
+      const result = await tx.update(vaultMoneyRequests)
+        .set({ status, ...(payoutTransactionId ? { payoutTransactionId } : {}) })
+        .where(and(eq(vaultMoneyRequests.id, id), eq(vaultMoneyRequests.status, "pending")));
+      if (affected(result) !== 1) throw new TRPCError({ code: "CONFLICT", message: "Request is no longer pending" });
+    } catch (error) {
+      if (duplicateKey(error)) throw new TRPCError({ code: "CONFLICT", message: "Payout transaction ID already recorded" });
+      throw error;
+    }
+    return { ...request, status, payoutTransactionId: payoutTransactionId ?? request.payoutTransactionId };
+  });
+}
+export const approveDeposit = (id: string) => transitionRequest(id, "deposit", "approved");
+export const rejectDeposit = (id: string) => transitionRequest(id, "deposit", "rejected");
+export const markWithdrawalPaid = (id: string, payoutTransactionId: string) => transitionRequest(id, "withdrawal", "paid", payoutTransactionId);
+export const rejectWithdrawal = (id: string) => transitionRequest(id, "withdrawal", "rejected");

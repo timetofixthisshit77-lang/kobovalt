@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  CheckCheck,
-  Copy,
   Info,
   LoaderCircle,
   LockKeyhole,
@@ -97,9 +95,8 @@ export function LockDialog({
           <Info size={16} />
           <p>
             Funds stay locked for the full {plan?.days} days. Your payout
-            unlocks automatically at maturity.
-            {k.mode === "sandbox" &&
-              " This is a sandbox vault using sample funds."}
+            unlocks automatically at maturity. Mobile Money deposits and
+            withdrawals are handled separately through manual review.
           </p>
         </div>
         {!canFund && (
@@ -133,6 +130,7 @@ export function LockDialog({
     </Dialog>
   );
 }
+
 export function MoneyDialog({
   kind,
   k,
@@ -144,46 +142,59 @@ export function MoneyDialog({
 }) {
   const [amount, setAmount] = useState("25000");
   const [phone, setPhone] = useState("");
+  const [network, setNetwork] = useState<"mtn" | "airtel">("mtn");
+  const [registeredName, setRegisteredName] = useState(k.user?.name ?? "");
+  const [transactionId, setTransactionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
-  const requestId = useRef(crypto.randomUUID());
-  useEffect(() => {
-    requestId.current = crypto.randomUUID();
-    setError("");
-  }, [kind, amount, phone]);
   const details = trpc.vault.paymentDetails.useQuery(undefined, {
-    enabled: kind === "topup" && !!k.user && !k.isDemo,
+    enabled: kind === "topup" && !!k.user,
     retry: false,
   });
-  const payment = k.isDemo
-    ? {
-        accountName: "KoboValt Sandbox",
-        phone: "+256 700 000 000",
-        mode: "sandbox",
-      }
-    : details.data;
+  const submitDeposit = trpc.vault.submitDeposit.useMutation();
+  const requestWithdrawal = trpc.vault.requestWithdrawal.useMutation();
+  const utils = trpc.useUtils();
   async function submit() {
     setBusy(true);
     setError("");
     try {
       if (kind === "topup") {
-        const status = await k.topUp(Number(amount), phone, requestId.current);
-        toast.success(
-          status === "pending"
-            ? "Payment initiated. Your balance updates after provider confirmation."
-            : "Sandbox top-up credited automatically. No real payment was made."
-        );
+        const result = await submitDeposit.mutateAsync({
+          network,
+          amount: Number(amount),
+          phone,
+          transactionId: transactionId.trim(),
+        });
+        if (result.status === "pending") {
+          toast.success(
+            "Deposit request submitted. It is pending admin review; your balance has not been credited."
+          );
+        } else {
+          toast.info(
+            `This transaction is already recorded as ${result.status}. No additional credit was made.`
+          );
+        }
       } else {
-        await k.withdraw(Number(amount), phone, requestId.current);
-        toast.success(
-          "Sandbox withdrawal completed. No real payment was sent."
-        );
+        const result = await requestWithdrawal.mutateAsync({
+          network,
+          amount: Number(amount),
+          phone,
+          registeredName: registeredName.trim(),
+          requestId: crypto.randomUUID(),
+        });
+        if (result.status === "pending") {
+          toast.success(
+            "Withdrawal request submitted. It is pending manual review and payout; no transfer has been made yet."
+          );
+        } else {
+          toast.info(`This withdrawal request is already ${result.status}.`);
+        }
       }
+      await utils.vault.account.invalidate();
       close();
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "Could not process this transaction."
+        e instanceof Error ? e.message : "Could not submit your request."
       );
     } finally {
       setBusy(false);
@@ -205,14 +216,12 @@ export function MoneyDialog({
             <Smartphone />
           </div>
           <DialogTitle>
-            {kind === "topup"
-              ? "Add a little possibility."
-              : "Your unlocked payout."}
+            {kind === "topup" ? "Request a deposit." : "Request a withdrawal."}
           </DialogTitle>
           <DialogDescription>
             {kind === "topup"
-              ? "Top up your funding balance with Mobile Money."
-              : "Withdraw from your matured vault payouts."}
+              ? "Send Mobile Money to a receiving number, then submit details for admin review."
+              : "Request manual payout from your matured vault balance."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -221,6 +230,51 @@ export function MoneyDialog({
             void submit();
           }}
         >
+          {kind === "topup" && (
+            <div className="payment-card">
+              <div className="payment-heading">
+                <Smartphone size={16} />
+                <strong>Receiving Mobile Money details</strong>
+              </div>
+              {details.isLoading ? (
+                <p>Loading payment details…</p>
+              ) : details.data ? (
+                <>
+                  <div>
+                    <span>MTN Mobile Money</span>
+                    <strong>
+                      {details.data.mtnName} · {details.data.mtnNumber}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Airtel Money</span>
+                    <strong>
+                      {details.data.airtelName} · {details.data.airtelNumber}
+                    </strong>
+                  </div>
+                  {details.data.instructions && (
+                    <p>{details.data.instructions}</p>
+                  )}
+                </>
+              ) : (
+                <p className="form-error">
+                  Payment details are unavailable. Please try again.
+                </p>
+              )}
+            </div>
+          )}
+          <label className="field-label">
+            Network
+            <select
+              required
+              value={network}
+              disabled={busy}
+              onChange={e => setNetwork(e.target.value as "mtn" | "airtel")}
+            >
+              <option value="mtn">MTN Mobile Money</option>
+              <option value="airtel">Airtel Money</option>
+            </select>
+          </label>
           <label className="field-label">
             Amount (UGX)
             <input
@@ -234,83 +288,10 @@ export function MoneyDialog({
               onChange={e => setAmount(e.target.value)}
             />
           </label>
-          {kind === "topup" && (
-            <>
-              <div className="payment-card">
-                <div className="payment-heading">
-                  <Smartphone size={16} />
-                  <strong>Mobile Money</strong>
-                  <span className="small-tag">
-                    {k.mode === "sandbox" ? "SANDBOX" : "VERIFIED"}
-                  </span>
-                </div>
-                {details.isLoading && !k.isDemo ? (
-                  <p>Loading payment details…</p>
-                ) : payment ? (
-                  <>
-                    <div>
-                      <span>Account name</span>
-                      <strong>{payment.accountName}</strong>
-                    </div>
-                    <div>
-                      <span>Phone number</span>
-                      <strong>
-                        {payment.phone}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Copy payment phone number"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(
-                                payment.phone
-                              );
-                              setCopied(true);
-                              setTimeout(() => setCopied(false), 2000);
-                            } catch {
-                              toast.error(
-                                "Copy unavailable. Select the number to copy it."
-                              );
-                            }
-                          }}
-                        >
-                          {copied ? (
-                            <CheckCheck size={15} />
-                          ) : (
-                            <Copy size={15} />
-                          )}
-                        </button>
-                      </strong>
-                    </div>
-                    <div>
-                      <span>
-                        {k.mode === "sandbox"
-                          ? "Demo amount"
-                          : "Amount to send"}
-                      </span>
-                      <strong className="emerald">
-                        {ugx(Number(amount) || 0)}
-                      </strong>
-                    </div>
-                  </>
-                ) : (
-                  <p className="form-error">
-                    Payment details are unavailable. Please try again.
-                  </p>
-                )}
-              </div>
-              <div className="info-note">
-                <Info size={16} />
-                <p>
-                  {k.mode === "sandbox"
-                    ? "Test mode only. Do not send money to this sample number. Demo top-ups credit automatically; real Mobile Money requires a connected payment provider."
-                    : "Your balance is updated only after verified payment-provider confirmation."}
-                </p>
-              </div>
-            </>
-          )}
           <label className="field-label">
-            Your Mobile Money number
+            {kind === "topup"
+              ? "Sender Mobile Money phone"
+              : "Payout Mobile Money phone"}
             <input
               required
               type="tel"
@@ -321,11 +302,43 @@ export function MoneyDialog({
               autoComplete="tel"
             />
           </label>
+          {kind === "topup" ? (
+            <label className="field-label">
+              Mobile Money transaction ID
+              <input
+                required
+                value={transactionId}
+                disabled={busy}
+                onChange={e => setTransactionId(e.target.value)}
+              />
+            </label>
+          ) : (
+            <label className="field-label">
+              Name registered to Mobile Money
+              <input
+                required
+                value={registeredName}
+                disabled={busy}
+                onChange={e => setRegisteredName(e.target.value)}
+              />
+            </label>
+          )}
           {kind === "withdrawal" && (
             <p className="fine-print left">
-              {ugx(k.data?.wallet.payoutBalance ?? 0)} withdrawable · minimum
-              UGX 5,000. Sandbox payouts do not send real money.
+              {ugx(k.data?.wallet.payoutBalance ?? 0)} available · minimum UGX
+              5,000. Requests are reviewed and paid manually; submission does
+              not initiate a transfer.
             </p>
+          )}
+          {kind === "topup" && (
+            <div className="info-note">
+              <Info size={16} />
+              <p>
+                After you submit your transaction details, the request remains
+                pending until an administrator reviews it. Funds are not
+                credited on submission.
+              </p>
+            </div>
           )}
           {error && (
             <p role="alert" className="form-error">
@@ -335,20 +348,16 @@ export function MoneyDialog({
           <button
             type="submit"
             className="button primary full"
-            disabled={busy || (kind === "topup" && !payment)}
+            disabled={
+              busy || (kind === "topup" && (!details.data || details.isLoading))
+            }
           >
             {busy ? (
               <LoaderCircle className="spin" size={17} />
             ) : (
               <ArrowRight size={17} />
             )}
-            {busy
-              ? "Processing…"
-              : kind === "topup"
-                ? k.mode === "sandbox"
-                  ? "Simulate verified top-up"
-                  : "Initiate payment"
-                : "Simulate withdrawal"}
+            {busy ? "Submitting…" : "Submit for manual review"}
           </button>
         </form>
       </DialogContent>

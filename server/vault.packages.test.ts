@@ -59,7 +59,11 @@ describe.skipIf(!isolated)("package administration with isolated real database",
   const admin = () => appRouter.createCaller(context({ ...user, role: "admin" })).vault;
   const guest = () => appRouter.createCaller(context(null)).vault;
   const save = (plans: Plan[]) => admin().saveSettings({ plans, accountName: "Editable Sandbox Recipient", phone: "+256700000007" });
-  const fund = (amount = 100000) => caller().topUp({ amount, phone: "+256700000000", requestId: randomUUID() });
+  const fund = async (amount = 100000) => {
+    const request = await caller().submitDeposit({ network: "mtn", amount, phone: "+256700000000", transactionId: randomUUID() });
+    await admin().approveDeposit({ id: request.id });
+    return request;
+  };
   beforeAll(async () => {
     if (!isolated) throw new Error("Isolated runner required");
     db = await requireDb();
@@ -85,7 +89,7 @@ describe.skipIf(!isolated)("package administration with isolated real database",
     expect(saved.plans.find(plan => plan.id === custom.id)).toEqual(custom);
     const [row] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, "sandbox"));
     expect(row!.plans.find(plan => plan.id === custom.id)).toEqual(custom);
-    expect(await caller().paymentDetails()).toEqual({ accountName: "Editable Sandbox Recipient", phone: "+256700000007", mode: "sandbox" });
+    expect((await admin().adminSettings())).toMatchObject({ accountName: "Editable Sandbox Recipient", phone: "+256700000007", mode: "sandbox" });
     await fund();
     const vault = await caller().lock(reviewed(custom));
     expect(vault).toMatchObject({ packageId: custom.id, days: 28, name: custom.name, amount: 10001, payout: 10526 });

@@ -1,7 +1,6 @@
-import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calculateTracking, DAYS, DEFAULT_PLANS, type Vault } from "../shared/vault";
-import { verifyWebhookSignature } from "./vault.webhook";
+import { paymentWebhook } from "./vault.webhook";
 import { MATURITY_INTERVAL_MS, startMaturityWorker } from "./vault.worker";
 
 const vault: Vault = { id: "sample", days: 28, name: "Sample Sandbox", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
@@ -28,20 +27,12 @@ describe("shared vault tracking", () => {
     expect(calculateTracking(sample, sample.startTime + days * 86_400_000 / 2)).toMatchObject({ dailyRate: sample.payout / days, accrued: sample.payout / 2, progress: 0.5 });
   });
 });
-describe("trusted webhook authentication", () => {
-  it("signs original bytes and timestamp, rejects tampering, stale and future timestamps", () => {
-    const now = 1_798_003_000_000;
-    const timestamp = String(now / 1000);
-    const raw = Buffer.from('{"amount":25000}');
-    const secret = "unit-test-webhook-key";
-    const signature = createHmac("sha256", secret).update(`${timestamp}.`).update(raw).digest("hex");
-    expect(() => verifyWebhookSignature(raw, timestamp, signature, secret, now)).not.toThrow();
-    expect(() => verifyWebhookSignature(Buffer.from('{ "amount":25000}'), timestamp, signature, secret, now)).toThrow("signature");
-    expect(() => verifyWebhookSignature(raw, timestamp, signature, secret, now + 301000)).toThrow("expired");
-    expect(() => verifyWebhookSignature(raw, timestamp, signature, secret, now - 301000)).toThrow("expired");
-    expect(() => verifyWebhookSignature(raw, String(Number(timestamp) + 1), signature, secret, now)).toThrow("signature");
-    expect(() => verifyWebhookSignature(raw, timestamp, "0".repeat(64), secret, now)).toThrow("signature");
-    expect(() => verifyWebhookSignature(raw, timestamp, signature, "", now)).toThrow("not configured");
+describe("unsupported provider webhook", () => {
+  it("returns Gone and never interprets client-provided payment claims", async () => {
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() } as never;
+    await paymentWebhook({} as never, res);
+    expect((res as any).status).toHaveBeenCalledWith(410);
+    expect((res as any).json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("not supported") }));
   });
 });
 describe("app-owned maturity worker", () => {
