@@ -7,11 +7,13 @@ import { MATURITY_INTERVAL_MS, startMaturityWorker } from "./vault.worker";
 const vault: Vault = { id: "sample", days: 28, name: "Sample Sandbox", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("shared vault tracking", () => {
-  it("has precisely the supported duration and demo amount/payout arrays", () => {
-    expect(DAYS).toEqual([28, 45, 60, 90, 120, 180, 270, 365]);
-    expect(DEFAULT_PLANS.map(plan => plan.amount)).toEqual([25000, 50000, 75000, 100000, 150000, 250000, 350000, 500000]);
-    expect(DEFAULT_PLANS.map(plan => plan.payout)).toEqual([27000, 55000, 84750, 116000, 180000, 325000, 490000, 750000]);
-    expect(DEFAULT_PLANS.map(plan => plan.name)).toEqual(["Sprout", "Steady", "Foundation", "Momentum", "Elevate", "Horizon", "Legacy", "Evergreen"]);
+  it("has precisely the ten initial durations and full-term sandbox amounts/rates", () => {
+    expect(DAYS).toEqual([14, 28, 45, 60, 90, 120, 150, 180, 270, 365]);
+    expect(DEFAULT_PLANS.map(plan => plan.id)).toEqual(DAYS.map(days => `kobo-${days}`));
+    expect(DEFAULT_PLANS.map(plan => plan.amount)).toEqual([10000, 25000, 40000, 50000, 75000, 100000, 150000, 250000, 350000, 500000]);
+    expect(DEFAULT_PLANS.map(plan => plan.interestRate)).toEqual([3, 5, 7, 9, 12, 16, 20, 26, 35, 50]);
+    expect(DEFAULT_PLANS.map(plan => plan.payout)).toEqual([10300, 26250, 42800, 54500, 84000, 116000, 180000, 315000, 472500, 750000]);
+    expect(DEFAULT_PLANS.map(plan => plan.name)).toEqual(["Spark", "Sprout", "Steady", "Foundation", "Momentum", "Elevate", "Stride", "Horizon", "Legacy", "Evergreen"]);
   });
   it("uses total payout/day, clamps elapsed accrual, and leaves the snapshot untouched", () => {
     const before = { ...vault };

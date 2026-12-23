@@ -1,25 +1,49 @@
 # KoboValt setup
 
-This app was created from scratch in `/home/ubuntu/kobovalt`. It does not use an earlier project or imported balances. The frontend is React/TypeScript, the backend is Express/tRPC, and the database is MySQL through Drizzle.
+KoboValt was created from scratch in `/home/ubuntu/kobovalt`. It uses React/TypeScript/Vite, Express/tRPC, and Drizzle/MySQL. This upgrade keeps the new application and its existing vault data; it does not import a previous project.
 
 ## Run and verify
 
-Use `pnpm dev` for development, `pnpm check` for TypeScript validation, and `pnpm build` followed by `pnpm start` for production serving. The server honors `PORT` (default 3000). Apply the checked-in schema with `pnpm db:migrate` using `DATABASE_URL`. The migration has been applied to the new managed project database. `/api/health` checks the connection, migration fingerprint, and application tables; it returns HTTP 200 with `status: healthy` when ready.
+Use `pnpm dev` for development, `pnpm check` for TypeScript validation, and `pnpm build` followed by `pnpm start` for production serving. The server honors `PORT` (default 3000). Apply the checked-in additive migrations with `pnpm db:migrate` using `DATABASE_URL`. `/api/health` checks database connectivity, migration readiness, and financial/authentication tables. It returns HTTP 200 and `status: healthy` when ready.
 
-`pnpm test` runs ordinary regression tests. Database integration tests intentionally skip outside an isolated environment so test writes cannot affect shared application data. Run the complete database suite with `manus-webdev-test run --empty-db --setup 'pnpm db:migrate' -- pnpm test` when the supplied isolated runner is available.
+The managed database is shared. Do not run signup, top-up, lock, package-editing or migration tests against it. Run regression tests in an isolated database:
+
+```sh
+manus-webdev-test run --empty-db --setup 'pnpm db:migrate' -- pnpm exec vitest run --no-file-parallelism
+```
+
+After building, run actual browser/HTTP journeys with an independently seeded test admin:
+
+```sh
+rm -f /tmp/kobovalt-e2e-admin.json
+manus-webdev-test run --empty-db \
+  --setup 'pnpm db:migrate && KOBO_ADMIN_SEED_OUT=/tmp/kobovalt-e2e-admin.json pnpm exec tsx scripts/seed-admin.ts' \
+  --server 'pnpm start' --server-timeout 60s \
+  -- pnpm exec playwright test
+```
+
+Install Chromium with `pnpm exec playwright install chromium` when needed. The runner injects the separate database URL and server port. Test users, wallets and packages are disposable and are not inserted into the managed application database.
 
 ## Accounts and admin
 
-Authentication uses the new project's secure Manus OAuth integration. The verified project-owner identity receives the site's admin role. Other users cannot access admin procedures. Admin Control edits the eight terms and payment-recipient settings; active vaults retain their original snapshots. No approval queues exist.
+Account provides Sign Up and Log In with email or a Uganda phone identifier and password. Better Auth owns password hashing and seven-day database sessions. Cookies are HttpOnly, Secure and SameSite=None for embedded HTTPS Preview; session lookups forward actual host headers. New accounts are ordinary users. Backend authorization protects every wallet operation and Admin Control; client visibility is not the security boundary. Signing material comes from `KOBO_AUTH_SECRET` or a durably generated server-only database secret.
 
-## Automated vaults
+Phone formats `0700123456`, `256700123456` and `+256700123456` refer to the same login identifier. Phone/email ownership is not verified: no SMS or mail provider has been supplied. Password reset and verification delivery are not connected. Signed-in users can change their password in Account, providing the current password and revoking other sessions. Application accounts replace Manus application login; Manus project visibility remains separate.
 
-Top-up funding is separate from matured payout money. A funded lock starts immediately and records its exact maturity. Daily accrual and client countdowns are informational; only the backend can unlock money. A native server worker reconciles matured vaults every 15 seconds and on restart. Account reads and spending also reconcile due vaults. Transactions and unique ledger keys prevent double spending or double credits. An inactive instance catches up when it resumes; the display may show settlement in progress for a short interval after zero.
+Seed the explicitly authorized admin once with `pnpm exec tsx scripts/seed-admin.ts`. Default login email is `admin@kobovalt.local`. A randomly generated password is written only to the private, mode-0600 file `/tmp/kobovalt-admin-credentials.json`; never commit it or put it in the browser bundle. The seed refuses to overwrite an existing account or credentials. Rotate the initial password through Account after first login. `KOBO_ADMIN_SEED_EMAIL` and `KOBO_ADMIN_SEED_OUT` support controlled isolated setup.
+
+## Packages and automated vaults
+
+The initial catalog contains ten terms: 14, 28, 45, 60, 90, 120, 150, 180, 270 and 365 days. Admin Control creates, edits, hides and deletes packages. Name, tagline, tier, duration, amount, full-term interest rate and visibility are editable. Maturity payout and daily accrual recalculate while editing and are calculated again by the server. The rate is a full-term percentage, not an APR; all rates and payouts are illustrative sandbox values. Stable package IDs permit multiple packages with the same duration. Saved package changes immediately refresh Home; active vaults keep their original amount, duration and payout even after package changes/deletion.
+
+For an existing legacy settings row, `pnpm exec tsx scripts/upgrade-packages.ts` explicitly normalizes its saved package fields and adds the missing 14/150-day defaults once. Modern custom or empty catalogs are not repopulated. This operation changes package configuration only, not wallets or vault snapshots.
+
+Top-up funding and matured payouts are separate balances. A funded lock starts immediately. Daily accrual and countdowns are informational: only the backend unlocks money. A native worker reconciles matured vaults every 15 seconds and on restart; reads and spending also reconcile due vaults. Transactions and unique ledger keys prevent double spending or duplicate maturity credits. An inactive server catches up when it resumes. Payouts cannot be reinvested; the minimum withdrawal is UGX 5,000. No manual admin approval queues exist.
 
 ## Payment mode: sandbox
 
-The app currently supports automated **sandbox** top-ups and withdrawals only. Signed-in sandbox funds persist in mode-separated database wallets. The logged-out demo is a visibly labeled local sample portfolio. Sample payouts are not guaranteed investment returns, and no real money is received or sent. Mobile Money recipient details appear only in Account → Top Up (and inside role-protected administrative configuration).
+Only automated **sandbox** top-ups and withdrawals are available. Signed-in sandbox wallets persist in the database. Logged-out sample tracking is visibly illustrative and cannot activate plans or mutate a wallet. Mobile Money recipient details appear only in Account → Top Up and protected admin configuration. No real money is received or sent, and the displayed returns are not guaranteed investment returns.
 
-Do not send real money to the sample recipient. Editing the recipient or supplying credential-looking variables does not connect a provider. `KOBO_PAYMENT_MODE=live` makes unsupported live transactions fail closed and never converts sandbox balances. A genuine collection/disbursement provider adapter must be implemented and verified before production funds can be accepted.
+Do not send real money to the sample recipient. Changing recipient settings does not connect a payment provider. `KOBO_PAYMENT_MODE=live` makes unsupported live transactions fail closed and does not convert sandbox balances. A genuine collection/disbursement adapter and verified provider credentials are required before accepting real funds.
 
-The callback foundation at `/api/payments/webhook` uses `KOBO_WEBHOOK_SECRET`, HMAC SHA-256 over `timestamp + '.' + rawBody`, a five-minute timestamp window, and persisted reference/amount/currency/mode matching. In this build, sandbox callbacks only acknowledge already credited sandbox records; arbitrary transaction IDs cannot credit money. No real provider end-to-end payment flow has been tested.
+The `/api/payments/webhook` callback foundation uses `KOBO_WEBHOOK_SECRET`, HMAC SHA-256 over `timestamp + '.' + rawBody`, a five-minute timestamp window, and stored reference/amount/currency/mode matching. Sandbox callbacks can only acknowledge already credited records; arbitrary transaction IDs cannot mint money. A real provider payment flow has not been tested.

@@ -122,7 +122,7 @@ function KoboApp() {
               </Link>
             ) : (
               <button className="button sign-in" onClick={() => startLogin()}>
-                Sign in <ArrowUpRight size={14} />
+                Log In <ArrowUpRight size={14} />
               </button>
             )}
           </div>
@@ -182,9 +182,9 @@ function KoboApp() {
               funding balance automatically.
             </p>
             <p>
-              <strong>02 · Choose your term</strong>Pick 28, 45, 60, 90, 120,
-              180, 270 or 365 days. Review the amount and total payout, then
-              lock your funds.
+              <strong>02 · Choose your term</strong>Choose a short, medium, or
+              long-term package. Review the amount and total payout, then lock
+              your funds.
             </p>
             <p>
               <strong>03 · Watch your progress</strong>Accrual tracks

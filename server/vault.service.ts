@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { users, vaultLedger, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
-import { DEFAULT_PLANS, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type TopUpResponse, type Transaction, type Vault } from "../shared/vault";
+import { DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type TopUpResponse, type Transaction, type Vault } from "../shared/vault";
 import { getDb } from "./db";
 import { paymentMode, requireSandboxPayments } from "./vault.mode";
-import { MAX_BALANCE } from "./vault.validation";
+import { lockInput, MAX_BALANCE, MAX_MONEY, planInput, settingsInput, type LockInput, type SettingsInput } from "./vault.validation";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -52,7 +52,7 @@ async function lockedWallet(tx: Tx, userId: number, mode: PaymentMode) {
   return wallet;
 }
 export function toVault(row: VaultRow): Vault {
-  return { id: row.id, days: row.days, amount: row.amount, payout: row.payout, startTime: row.startTime, unlockTime: row.unlockTime, status: row.status, name: row.name };
+  return { id: row.id, packageId: row.packageId ?? null, days: row.days, amount: row.amount, payout: row.payout, startTime: row.startTime, unlockTime: row.unlockTime, status: row.status, name: row.name };
 }
 function toTransaction(row: LedgerRow): Transaction {
   return { id: row.id, type: row.type, amount: row.amount, createdAt: row.createdAt, status: row.status };
@@ -101,10 +101,80 @@ async function matureLocked(tx: Tx, userId: number, mode: PaymentMode, now: numb
   return completed;
 }
 
+function isLegacyPackage(value: unknown): boolean {
+  if (!value || typeof value !== "object") return true;
+  const plan = value as Record<string, unknown>;
+  return plan.id == null || plan.tagline == null || plan.tier == null || plan.interestRate == null;
+}
+
+// Read compatibility only: never append defaults here, so deleting even every
+// package stays deleted. Legacy configured amounts and payouts remain visible.
+export function normalizePackages(values: unknown): Plan[] {
+  if (!Array.isArray(values) || values.length > 100) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
+  const ids = new Set<string>();
+  return values.map((value: unknown) => {
+    if (!value || typeof value !== "object") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
+    const raw = value as Record<string, unknown>;
+    const legacy = isLegacyPackage(raw);
+    const days = raw.days as number;
+    const defaultPlan = DEFAULT_PLANS.find(plan => plan.days === days);
+    let id = typeof raw.id === "string" ? raw.id : `kobo-${days}`;
+    if (raw.id == null) {
+      const base = id;
+      for (let suffix = 2; ids.has(id); suffix++) id = `${base}-${suffix}`;
+    }
+    const amount = raw.amount as number;
+    const payout = raw.payout as number;
+    const interestRate = raw.interestRate ?? Math.round((payout / amount - 1) * 10_000) / 100;
+    const parsed = planInput.safeParse({
+      id, name: raw.name ?? defaultPlan?.name ?? `${days}-day package`,
+      tagline: raw.tagline ?? `${days}-day sandbox package`, tier: raw.tier ?? tierForDays(days),
+      days, amount, interestRate, enabled: raw.enabled,
+    });
+    if (!parsed.success || ids.has(id)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
+    ids.add(id);
+    // Old settings are server-owned, not client payout submissions. Preserve the
+    // historical full-term quote on reads even if two-decimal rates approximate it.
+    if (legacy && Number.isSafeInteger(payout) && payout >= amount && payout <= MAX_MONEY && payout <= MAX_BALANCE) {
+      return { ...parsed.data, payout };
+    }
+    return parsed.data;
+  }).sort((a, b) => a.days - b.days || a.id.localeCompare(b.id));
+}
+
+// Explicit, finite migration for EXISTING settings only, in both payment modes.
+// No wallet, vault, ledger, recipient or absent settings row is created/modified.
+// A modern array (including []) is never extended after the first legacy upgrade.
+export async function bootstrapPackages(): Promise<{ upgradedModes: PaymentMode[] }> {
+  return transaction(async tx => {
+    const upgradedModes: PaymentMode[] = [];
+    for (const mode of ["sandbox", "live"] as const) {
+      const [saved] = await tx.select().from(vaultSettings).where(eq(vaultSettings.mode, mode)).limit(1).for("update");
+      if (!saved || !saved.plans.some(isLegacyPackage)) continue;
+      const normalized = normalizePackages(saved.plans);
+      for (const days of [14, 150]) {
+        if (!normalized.some(plan => plan.days === days)) {
+          const plan = DEFAULT_PLANS.find(plan => plan.days === days)!;
+          if (!normalized.some(existing => existing.id === plan.id)) normalized.push({ ...plan, enabled: mode === "sandbox" });
+        }
+      }
+      // Fresh settings always use exact canonical amount/rate math. For legacy
+      // quotes not expressible with two decimals, this rounds the derived rate.
+      const plans = normalized.map(plan => planInput.parse(plan)).sort((a, b) => a.days - b.days || a.id.localeCompare(b.id));
+      await tx.update(vaultSettings).set({ plans }).where(eq(vaultSettings.mode, mode));
+      upgradedModes.push(mode);
+    }
+    return { upgradedModes };
+  });
+}
+
 export async function readSettings(mode: PaymentMode = paymentMode(), connection?: Tx | Db): Promise<AdminSettingsResponse> {
   const db = connection ?? await requireDb();
-  const [saved] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, mode)).limit(1);
-  if (saved) return { plans: [...saved.plans].sort((a, b) => a.days - b.days), accountName: saved.accountName, phone: saved.phone, mode };
+  const query = db.select().from(vaultSettings).where(eq(vaultSettings.mode, mode)).limit(1);
+  // Locks fresh settings against concurrent admin edits. This is a current read
+  // even if a wallet lock established an earlier repeatable-read snapshot.
+  const [saved] = await (connection ? query.for("update") : query);
+  if (saved) return { plans: normalizePackages(saved.plans), accountName: saved.accountName, phone: saved.phone, mode };
   return {
     plans: DEFAULT_PLANS.map(plan => ({ ...plan, enabled: mode === "sandbox" && plan.enabled })),
     accountName: mode === "sandbox" ? "KoboValt Sandbox" : "Live payments unavailable",
@@ -112,9 +182,11 @@ export async function readSettings(mode: PaymentMode = paymentMode(), connection
     mode,
   };
 }
-export async function saveSettings(input: { plans: Plan[]; accountName: string; phone: string }) {
+export async function saveSettings(input: SettingsInput): Promise<AdminSettingsResponse> {
+  const parsed = settingsInput.safeParse(input);
+  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid package settings" });
   const mode = paymentMode();
-  const values = { ...input, plans: [...input.plans].sort((a, b) => a.days - b.days), mode };
+  const values = { ...parsed.data, plans: [...parsed.data.plans].sort((a, b) => a.days - b.days || a.id.localeCompare(b.id)), mode };
   const db = await requireDb();
   await db.insert(vaultSettings).values(values).onDuplicateKeyUpdate({ set: { plans: values.plans, accountName: values.accountName, phone: values.phone } });
   return values;
@@ -134,28 +206,31 @@ export async function account(userId: number): Promise<AccountResponse> {
     return { wallet: { fundingBalance: wallet!.fundingBalance, payoutBalance: wallet!.payoutBalance, totalLocked, totalUnlocked }, vaults: rows.map(toVault), transactions: entries.map(toTransaction), mode, serverTime };
   });
 }
-export async function lock(userId: number, input: { days: number; expectedAmount: number; expectedPayout: number; requestId: string }): Promise<Vault> {
+export async function lock(userId: number, input: LockInput): Promise<Vault> {
+  const parsed = lockInput.safeParse(input);
+  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid lock terms" });
+  input = parsed.data;
   const mode = paymentMode();
   return transaction(async tx => {
     await lockedWallet(tx, userId, mode);
     const now = Date.now();
-    await matureLocked(tx, userId, mode, now);
     const ledgerKey = keyFor(userId, mode, "lock", input.requestId);
-    const requestHash = hash(JSON.stringify({ days: input.days, expectedAmount: input.expectedAmount, expectedPayout: input.expectedPayout }));
+    const requestHash = hash(JSON.stringify({ packageId: input.packageId, days: input.days, expectedAmount: input.expectedAmount, expectedPayout: input.expectedPayout }));
     const existing = await previous(tx, ledgerKey, requestHash);
     if (existing) {
       const [vault] = await tx.select().from(vaults).where(eq(vaults.id, existing.vaultId!)).for("update");
       if (!vault) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Vault snapshot missing" });
       return toVault(vault);
     }
+    await matureLocked(tx, userId, mode, now);
     const settings = await readSettings(mode, tx);
-    const plan = settings.plans.find(plan => plan.days === input.days && plan.enabled);
+    const plan = settings.plans.find(plan => plan.id === input.packageId && plan.enabled);
     if (!plan) throw new TRPCError({ code: "BAD_REQUEST", message: "This plan is unavailable" });
-    if (plan.amount !== input.expectedAmount || plan.payout !== input.expectedPayout) {
+    if (plan.days !== input.days || plan.amount !== input.expectedAmount || plan.payout !== input.expectedPayout) {
       throw new TRPCError({ code: "CONFLICT", message: "This plan changed. Close the dialog, refresh the terms, and confirm again." });
     }
     await debit(tx, userId, mode, "fundingBalance", plan.amount);
-    const vault = { id: randomUUID(), userId, mode, days: plan.days, name: plan.name, amount: plan.amount, payout: plan.payout, startTime: now, unlockTime: now + plan.days * DAY_MS, status: "active" as const };
+    const vault = { id: randomUUID(), packageId: plan.id, userId, mode, days: plan.days, name: plan.name, amount: plan.amount, payout: plan.payout, startTime: now, unlockTime: now + plan.days * DAY_MS, status: "active" as const };
     await tx.insert(vaults).values(vault);
     await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "lock", amount: plan.amount, currency: "UGX", createdAt: now, status: mode === "sandbox" ? "sandbox_locked" : "locked", reference: `lock-${vault.id}`, requestHash, vaultId: vault.id });
     return toVault({ ...vault, completedAt: null });

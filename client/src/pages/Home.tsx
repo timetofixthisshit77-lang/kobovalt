@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -18,34 +18,24 @@ import type { KoboState } from "@/hooks/useKobo";
 import { money, ugx } from "@/lib/demo";
 import VaultCard from "@/components/VaultCard";
 import { LockDialog } from "@/components/VaultDialogs";
-import { startLogin } from "@/const";
 
-const labels: Record<number, string> = {
-  28: "A little head start",
-  45: "Build your rhythm",
-  60: "A stronger foundation",
-  90: "Keep the momentum",
-  120: "Think a little bigger",
-  180: "A wider horizon",
-  270: "Go the distance",
-  365: "A year of possibility",
-};
 export default function Home({ k }: { k: KoboState }) {
   const [filter, setFilter] = useState("all");
   const [plan, setPlan] = useState<Plan | null>(null);
-  const visible = k.plans.filter(
-    p =>
-      filter === "all" ||
-      (filter === "short" && p.days <= 60) ||
-      (filter === "medium" && p.days > 60 && p.days <= 180) ||
-      (filter === "long" && p.days > 180)
-  );
+  const [, navigate] = useLocation();
+  const visible = k.plans.filter(p => filter === "all" || p.tier === filter);
   const active = k.data?.vaults.filter(v => v.status === "active") ?? [];
+  const days = [...new Set(k.plans.map(p => p.days))].sort((a, b) => a - b);
+  function choose(p: Plan) {
+    if (!k.user) navigate("/account?auth=login");
+    else setPlan(p);
+  }
   return (
     <>
       <div className="page-eyebrow">
         <span>
-          <span className="tiny-square" /> YOUR SAVINGS, WITH INTENTION
+          <span className="tiny-square" />
+          YOUR SAVINGS, WITH INTENTION
         </span>
         <span className="date-label">
           {new Date(k.now).toLocaleDateString("en-GB", {
@@ -75,9 +65,15 @@ export default function Home({ k }: { k: KoboState }) {
           </span>
           <div>
             <strong>Your term. Your pace.</strong>
-            <p>8 flexible terms, from 28 to 365 days.</p>
+            <p>
+              {k.plans.length} flexible packages
+              {days.length > 0
+                ? `, from ${days[0]} to ${days[days.length - 1]} days.`
+                : "."}
+            </p>
             <span>
-              <span className="live-dot" /> Automated term tracking
+              <span className="live-dot" />
+              Automated term tracking
             </span>
           </div>
         </div>
@@ -86,20 +82,15 @@ export default function Home({ k }: { k: KoboState }) {
         <Sparkles size={14} />
         <span>
           {k.isDemo
-            ? "You’re exploring a sample portfolio. All balances and payouts are illustrative."
+            ? "You’re viewing illustrative sample tracking. Sign up or log in to activate a vault."
             : k.mode === "sandbox"
               ? "Sandbox environment. Try the full savings flow without sending real money."
               : "Your account is connected to verified payment processing."}
         </span>
-        {k.user ? (
-          <button onClick={() => k.setDemoOverride(!k.demoOverride)}>
-            {k.isDemo ? "Use my account" : "Explore demo"}
-            <ArrowUpRight size={12} />
-          </button>
-        ) : (
-          <button onClick={() => startLogin()}>
+        {!k.user && (
+          <Link href="/account?auth=signup">
             Create your account <ArrowUpRight size={12} />
-          </button>
+          </Link>
         )}
       </div>
       <section className="portfolio-stats" aria-label="Portfolio overview">
@@ -125,7 +116,7 @@ export default function Home({ k }: { k: KoboState }) {
           </strong>
           <span className="stat-caption">
             <span className="live-dot" />
-            {active.length} active {active.length === 1 ? "vault" : "vaults"}
+            {active.length} active vaults{k.isDemo ? " · sample" : ""}
           </span>
         </article>
         <article>
@@ -156,19 +147,22 @@ export default function Home({ k }: { k: KoboState }) {
           <div>
             <span className="section-kicker">BUILT AROUND YOUR GOALS</span>
             <h2>
-              Find your perfect term<span className="number-tag">08</span>
+              Find your perfect term
+              <span className="number-tag" data-testid="catalog-count">
+                {String(k.plans.length).padStart(2, "0")}
+              </span>
             </h2>
             <p>
-              28, 45, 60, 90, 120, 180, 270 & 365 days. A little patience, a lot
-              of possibility.
+              {days.length ? `${days.join(", ")} days. ` : ""}Short, medium, and
+              long-term packages, at your pace.
             </p>
           </div>
           <div className="filter-group" aria-label="Filter terms">
             {[
               ["all", "All terms"],
-              ["short", "Short"],
-              ["medium", "Mid-term"],
-              ["long", "Long-term"],
+              ["short", "Short Term"],
+              ["medium", "Medium Term"],
+              ["long", "Long Term"],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -180,31 +174,29 @@ export default function Home({ k }: { k: KoboState }) {
             ))}
           </div>
         </div>
+        {k.catalogError && (
+          <p className="form-error" role="alert">
+            Could not refresh packages. Please reload before activating a vault.
+          </p>
+        )}
         <div className="plan-grid">
           {visible.map((p, i) => (
             <article
-              key={p.days}
-              className={`plan-card ${p.days === 90 ? "featured" : ""} ${p.days >= 270 ? "long-term" : ""}`}
-              style={{ animationDelay: `${i * 30}ms` }}
+              key={p.id}
+              data-testid={`home-package-${p.id}`}
+              className={`plan-card ${p.days === 90 ? "featured" : ""} ${p.tier === "long" ? "long-term" : ""}`}
+              style={{ animationDelay: `${i * 25}ms` }}
             >
               <div className="plan-card-header">
                 <span className="plan-icon">
                   <LockKeyhole size={19} strokeWidth={1.5} />
                 </span>
                 <span className={`term-chip ${p.days === 90 ? "popular" : ""}`}>
-                  {p.days === 90 ? (
-                    <>
-                      <Sparkles size={10} /> POPULAR
-                    </>
-                  ) : p.days === 365 ? (
-                    "THE LONG GAME"
-                  ) : p.days <= 60 ? (
-                    "SHORT TERM"
-                  ) : p.days <= 180 ? (
-                    "MID TERM"
-                  ) : (
-                    "LONG TERM"
-                  )}
+                  {p.tier === "short"
+                    ? "SHORT TERM"
+                    : p.tier === "medium"
+                      ? "MEDIUM TERM"
+                      : "LONG TERM"}
                 </span>
               </div>
               <div className="term-title">
@@ -212,10 +204,14 @@ export default function Home({ k }: { k: KoboState }) {
                 <span>days</span>
               </div>
               <h3>{p.name}</h3>
-              <p className="plan-description">{labels[p.days]}</p>
+              <p className="plan-description">{p.tagline}</p>
               <div className="plan-amount">
                 <span>Amount to lock</span>
                 <strong>{ugx(p.amount)}</strong>
+              </div>
+              <div className="plan-interest">
+                <strong>{p.interestRate.toFixed(2)}% interest</strong>
+                <span>FULL TERM · NOT APR</span>
               </div>
               <div className="plan-payout">
                 <span>Total maturity payout</span>
@@ -229,7 +225,8 @@ export default function Home({ k }: { k: KoboState }) {
               </div>
               <button
                 className={`button ${p.days === 90 ? "primary" : "plan-button"}`}
-                onClick={() => setPlan(p)}
+                disabled={k.loading || !!k.catalogError}
+                onClick={() => choose(p)}
               >
                 Lock now <ArrowRight size={15} />
               </button>
@@ -243,23 +240,23 @@ export default function Home({ k }: { k: KoboState }) {
         {!visible.length && (
           <div className="empty-state">
             <Layers3 />
-            <h3>No terms available in this range</h3>
-            <p>Try All terms, or check back after the catalog is updated.</p>
+            <h3>No packages in this range</h3>
+            <p>Choose All terms, or check back after the catalog is updated.</p>
             <button
               className="button secondary"
               onClick={() => setFilter("all")}
             >
-              Show all terms
+              Show all packages
             </button>
           </div>
         )}
         <div className="catalog-note">
           <ShieldCheck size={13} />
           <span>
-            Accrual is tracked continuously. Funds remain locked for the full
-            term.{" "}
+            Interest is for the full lock term. Accrual includes the total
+            payout. Funds stay locked until maturity.{" "}
             {k.mode === "sandbox" &&
-              "Payouts shown are sandbox examples, not guaranteed returns."}
+              "All rates and payouts are sandbox examples, not guaranteed returns."}
           </span>
         </div>
       </section>

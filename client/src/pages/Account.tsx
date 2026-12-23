@@ -14,6 +14,8 @@ import type { KoboState } from "@/hooks/useKobo";
 import { ugx } from "@/lib/demo";
 import { MoneyDialog } from "@/components/VaultDialogs";
 import { startLogin } from "@/const";
+import AccountAuth from "@/components/AccountAuth";
+import ChangePassword from "@/components/ChangePassword";
 export default function Account({ k }: { k: KoboState }) {
   const [dialog, setDialog] = useState<"topup" | "withdrawal" | null>(null);
   const wallet = k.data?.wallet;
@@ -26,6 +28,9 @@ export default function Account({ k }: { k: KoboState }) {
     maturity: "Maturity payout",
     withdrawal: "Payout withdrawal",
   };
+  if (k.loading)
+    return <div className="empty-state">Loading your account…</div>;
+  if (!k.user) return <AccountAuth k={k} />;
   return (
     <>
       <div className="page-eyebrow">
@@ -74,6 +79,9 @@ export default function Account({ k }: { k: KoboState }) {
         <span className="small-tag">
           {k.isDemo ? "DEMO" : k.user?.role === "admin" ? "ADMIN" : "MEMBER"}
         </span>
+      </div>
+      <div className="account-security">
+        <ChangePassword />
       </div>
       {k.accountError && (
         <div className="error-state">

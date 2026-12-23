@@ -1,24 +1,34 @@
 import { z } from "zod";
-import { DAYS } from "../shared/vault";
+import { calculatePayout, MAX_INTEREST_RATE, MAX_PACKAGE_AMOUNT } from "../shared/vault";
 
 export const MAX_MONEY = 1_000_000_000_000;
 export const MAX_BALANCE = 9_000_000_000_000;
 export const moneyInput = z.number().int().min(1).max(MAX_MONEY);
-export const daysInput = z.number().int().refine(value => (DAYS as readonly number[]).includes(value), "Choose one of the eight supported durations");
+export const daysInput = z.number().int().min(1).max(3650);
+export const packageIdInput = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Use letters, numbers, underscores or hyphens for the package ID");
+export const interestRateInput = z.number().min(0).max(MAX_INTEREST_RATE).refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, "Interest rate supports at most two decimal places");
 export const requestIdInput = z.string().min(8).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 export const phoneInput = z.string().trim().min(7).max(32).regex(/^\+?[0-9 ()-]+$/, "Enter a valid phone number");
 export const planInput = z.object({
-  days: daysInput,
+  id: packageIdInput,
   name: z.string().trim().min(1).max(120),
-  amount: moneyInput,
-  payout: moneyInput,
+  tagline: z.string().trim().min(1).max(160),
+  tier: z.enum(["short", "medium", "long"]),
+  days: daysInput,
+  amount: moneyInput.max(MAX_PACKAGE_AMOUNT),
+  interestRate: interestRateInput,
+  // Accepted for existing callers, but never used as authority, even when false,
+  // fractional or otherwise nonsensical. Only amount/rate determine the payout.
+  payout: z.unknown().optional(),
   enabled: z.boolean(),
-}).strict().refine(plan => plan.payout >= plan.amount, "Payout cannot be below the locked amount");
+}).strict().transform(plan => ({ ...plan, payout: calculatePayout(plan.amount, plan.interestRate) }));
 export const settingsInput = z.object({
-  plans: z.array(planInput).length(DAYS.length).refine(plans => new Set(plans.map(plan => plan.days)).size === DAYS.length, "Each duration must appear exactly once"),
+  plans: z.array(planInput).max(100).refine(plans => new Set(plans.map(plan => plan.id)).size === plans.length, "Package IDs must be unique"),
   accountName: z.string().trim().min(1).max(120),
   phone: phoneInput,
 }).strict();
-export const lockInput = z.object({ days: daysInput, expectedAmount: moneyInput, expectedPayout: moneyInput, requestId: requestIdInput }).strict();
+export const lockInput = z.object({ packageId: packageIdInput, days: daysInput, expectedAmount: moneyInput.max(MAX_PACKAGE_AMOUNT), expectedPayout: moneyInput, requestId: requestIdInput }).strict();
 export const topUpInput = z.object({ amount: moneyInput, phone: phoneInput, requestId: requestIdInput }).strict();
 export const withdrawInput = topUpInput.extend({ amount: moneyInput.min(5000) }).strict();
+export type LockInput = z.infer<typeof lockInput>;
+export type SettingsInput = z.input<typeof settingsInput>;

@@ -1,14 +1,19 @@
 # KoboValt requirements
 
-Build from scratch in this new workspace; do not look for or import old files, history, or projects.
+KoboValt uses a modern deep-slate/black interface with emerald and gold accents. Continue the current new standalone application without importing older projects.
 
-- Consistent KoboValt branding and modern deep-slate/black UI with emerald and gold accents.
-- Eight plans: 28, 45, 60, 90, 120, 180, 270, 365 days. Configurable amounts and maturity payouts; disabled plans hidden.
-- Automated deposits and funded vault activation, no manual review or approval queues.
-- Real-time per-vault daily rate (total payout divided by days), accrued amount, day/hour/minute/second countdown, and progress. Funds locked until server-authoritative maturity. Maturity settlement idempotently credits payout balance.
-- Fixed bottom navigation: Home, Active Plans, Account; Admin Control only for authenticated site admins. Backend must enforce role checks independently.
-- Mobile Money top-up details only shown after Top Up in Account. Top-up credit follows trusted provider confirmation. Until real provider credentials/integration exist, use visibly labeled sandbox transactions, never imply real money was received.
-- Funding and maturity payout balances separate. Optional withdrawal flow minimum UGX 5,000, demo automatically paid; payout funds not reinvestable.
-- Admin settings manage eight terms and payment recipient, without approval queues. Project owner obtains admin role through authenticated platform ownership, not an entered email or client toggle.
-- Logged-out preview may display a clearly labeled interactive local sample portfolio; sample balances must never be confused with authenticated real funds. Signed-in sandbox accounts use the database.
-- Create frontend, backend, database schema and migrations; persistent business-rule tests. Verify build or typecheck and a healthy server API health endpoint before completion.
+## Accounts
+
+Account offers application-owned Sign Up and Log In with email or Uganda phone identifier and password. Better Auth handles hashing, session lifecycle and security. New signups always have user role; an explicitly seeded admin can log in immediately with credentials delivered privately in the task summary. Sessions persist across refresh, expire and revoke on logout. Backend session checks protect vault activation and all wallet operations. Admin navigation appears only for authenticated admin roles. Phone/email identifiers are not ownership-verified without an SMS/mail provider; do not pretend verification or password reset is available.
+
+## Editable packages
+
+The initial catalog contains ten packages with 14, 28, 45, 60, 90, 120, 150, 180, 270 and 365 days, grouped into short/medium/long tiers. Admin may create, edit, hide or delete packages and save them to the database. Fields: stable package ID, name, tagline, tier, integer duration, whole UGX lock amount, full-term interest rate (%), and active/hidden status. Multiple packages may share a duration. Payout is calculated as amount × (1 + rate / 100), rounded to whole UGX; daily accrual is total maturity payout divided by days. Both recalculate instantly in the editor and server-side on save. The catalog reflects saved settings immediately and hides inactive packages. Existing active vaults retain original snapshots even if their package changes or is deleted.
+
+## Wallet and vault behavior
+
+Top-ups and funded vault activation remain automated, with no approval queues. Funds stay locked until server-authoritative maturity. Live daily accrual, amounts, day/hour/minute/second countdowns, and progress remain informational. Exactly-once maturity credits a separate payout balance. Payouts cannot be reinvested. Minimum withdrawal is UGX 5,000. Payment details appear only after Top Up in Account, aside from restricted payment settings. Until a real payment-provider adapter is connected, top-ups and withdrawals use clearly labeled sandbox funds and never receive/send real money. A logged-out sample view may show illustrative tracking but must not activate vaults or mutate a wallet without login.
+
+## Verification
+
+Test actual signup/login (email and phone), role enforcement, session persistence and logout, admin create/edit/hide/delete and derived calculations, automatic top-up, and protected locking through real HTTP and browser flows in an isolated database/server. Do not mutate shared app data for tests. Preserve existing data in additive migrations; seed only the explicitly requested admin. Run pnpm check, pnpm build, and verify /api/health returns healthy before saving the updated version.

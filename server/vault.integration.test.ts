@@ -2,8 +2,8 @@ import { createHmac, randomUUID } from "node:crypto";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
-import { users, vaultLedger, vaults, vaultWallets } from "../drizzle/schema";
-import { DAYS, DEFAULT_PLANS } from "../shared/vault";
+import { users, vaultLedger, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
+import { calculatePayout, DAYS, DEFAULT_PLANS } from "../shared/vault";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 import { databaseHealth, registerHealth, REQUIRED_VAULT_MIGRATION } from "./vault.health";
@@ -24,7 +24,7 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
   const topup = (amount: number, requestId = randomUUID()) => caller().topUp({ amount, phone: "+256700000000", requestId });
   const lockTerms = (days: number, requestId = randomUUID()) => {
     const plan = DEFAULT_PLANS.find(plan => plan.days === days) ?? DEFAULT_PLANS[0]!;
-    return { days, expectedAmount: plan.amount, expectedPayout: plan.payout, requestId };
+    return { packageId: plan.id, days, expectedAmount: plan.amount, expectedPayout: plan.payout, requestId };
   };
   const lockPlan = (days = 28, requestId = randomUUID()) => caller().lock(lockTerms(days, requestId));
   beforeAll(async () => {
@@ -37,6 +37,7 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
   });
   beforeEach(async () => {
     vi.stubEnv("KOBO_PAYMENT_MODE", "sandbox");
+    await db.delete(vaultSettings);
     const openId = `isolated-${randomUUID()}`;
     await db.insert(users).values({ openId, name: "Isolated User", role: "user", teamRole: "admin" });
     [user] = await db.select().from(users).where(eq(users.openId, openId)) as typeof user[];
@@ -48,7 +49,7 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     if (db) await db.$client.end();
   });
 
-  it("exposes exactly eight sample plans and explicit sandbox mode publicly", async () => {
+  it("exposes exactly ten sample packages and explicit sandbox mode publicly", async () => {
     const result = await appRouter.createCaller(context(null)).vault.catalog();
     expect(result).toEqual({ plans: DEFAULT_PLANS, mode: "sandbox" });
     expect(result.plans.map(plan => plan.days)).toEqual([...DAYS]);
@@ -70,8 +71,11 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     // This user has teamRole=admin, but site role=user: no client/team-role trust.
     expect((await admin().adminSettings()).mode).toBe("sandbox");
   });
-  it.each([0, 27, 29, 44, 46, 59, 61, 89, 91, 119, 121, 179, 181, 269, 271, 364, 366, 28.5])("rejects unsupported duration %s", async days => {
+  it.each([0, -1, 3651, 28.5])("rejects invalid duration %s", async days => {
     await expect(lockPlan(days)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+  it.each([27, 29, 44, 46, 59, 61, 89, 91, 119, 121, 179, 181, 269, 271, 364, 366])("rejects stale displayed duration %s for a different ID-selected package", async days => {
+    await expect(lockPlan(days)).rejects.toMatchObject({ code: "CONFLICT" });
   });
   it("rejects fractional money, negative credits, subminimum withdrawal and extra trust fields", async () => {
     await expect(topup(5000.1)).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -83,13 +87,13 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     await expect(caller().lock({ ...lockTerms(28), expectedAmount: undefined } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller().lock({ ...lockTerms(28), expectedPayout: undefined } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
-  it("activates all eight durations at fixed configured amounts and timestamps", async () => {
+  it("activates all ten durations at fixed configured amounts and timestamps", async () => {
     await topup(DEFAULT_PLANS.reduce((total, plan) => total + plan.amount, 0));
     for (const plan of DEFAULT_PLANS) {
       const vault = await lockPlan(plan.days);
-      expect(vault).toMatchObject({ days: plan.days, amount: plan.amount, payout: plan.payout, name: plan.name, status: "active" });
+      expect(vault).toMatchObject({ packageId: plan.id, days: plan.days, amount: plan.amount, payout: plan.payout, name: plan.name, status: "active" });
       expect(vault.unlockTime - vault.startTime).toBe(plan.days * 86_400_000);
-      expect(Object.keys(vault).sort()).toEqual(["amount", "days", "id", "name", "payout", "startTime", "status", "unlockTime"]);
+      expect(Object.keys(vault).sort()).toEqual(["amount", "days", "id", "name", "packageId", "payout", "startTime", "status", "unlockTime"]);
     }
     expect((await caller().account()).wallet.fundingBalance).toBe(0);
   });
@@ -126,10 +130,10 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     await expect(caller().lock({ ...lockTerms(28, requestId), expectedPayout: 27001 })).rejects.toMatchObject({ code: "CONFLICT" });
   });
   it.each([
-    { amount: 26000, payout: 27000 },
-    { amount: 24000, payout: 27000 },
-    { amount: 25000, payout: 26000 },
-    { amount: 25000, payout: 28000 },
+    { amount: 26000, interestRate: 5 },
+    { amount: 24000, interestRate: 5 },
+    { amount: 25000, interestRate: 4 },
+    { amount: 25000, interestRate: 6 },
   ])("rejects changed displayed terms before any debit: %o", async changed => {
     await topup(60000);
     const settings = await admin().adminSettings();
@@ -145,8 +149,9 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
       expect(account.vaults).toHaveLength(0);
       expect(account.transactions.filter(entry => entry.type === "lock")).toHaveLength(0);
       // Refreshing the terms allows the same previously uncommitted request ID.
-      const vault = await caller().lock({ ...displayed, expectedAmount: changed.amount, expectedPayout: changed.payout });
-      expect(vault).toMatchObject(changed);
+      const payout = calculatePayout(changed.amount, changed.interestRate);
+      const vault = await caller().lock({ ...displayed, expectedAmount: changed.amount, expectedPayout: payout });
+      expect(vault).toMatchObject({ amount: changed.amount, payout });
       expect((await caller().account()).wallet.fundingBalance).toBe(60000 - changed.amount);
     } finally {
       await admin().saveSettings({ plans: settings.plans, accountName: settings.accountName, phone: settings.phone });
@@ -168,10 +173,10 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
       await Promise.all([reconcileMaturedVaults(), reconcileMaturedVaults(), ...Array.from({ length: 6 }, () => caller().account())]);
       const account = await caller().account();
       expect(account.vaults[0]).toEqual({ ...vault, status: "completed" });
-      expect(account.wallet).toEqual({ fundingBalance: 0, payoutBalance: 27000, totalLocked: 0, totalUnlocked: 27000 });
+      expect(account.wallet).toEqual({ fundingBalance: 0, payoutBalance: vault.payout, totalLocked: 0, totalUnlocked: vault.payout });
       expect(account.transactions.filter(entry => entry.type === "maturity")).toHaveLength(1);
       await expect(lockPlan(45)).rejects.toMatchObject({ code: "BAD_REQUEST" });
-      expect((await caller().account()).wallet.payoutBalance).toBe(27000);
+      expect((await caller().account()).wallet.payoutBalance).toBe(vault.payout);
     } finally {
       await admin().saveSettings({ plans: settings.plans, accountName: settings.accountName, phone: settings.phone });
     }
@@ -185,12 +190,12 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     expect(new Set(results.map(result => result.reference)).size).toBe(1);
     expect(results.every(result => result.status === "paid")).toBe(true);
     const account = await caller().account();
-    expect(account.wallet.payoutBalance).toBe(22000);
+    expect(account.wallet.payoutBalance).toBe(vault.payout - 5000);
     expect(account.transactions.filter(entry => entry.type === "withdrawal")).toHaveLength(1);
     await expect(caller().withdraw({ amount: 5001, phone: "+256700000000", requestId })).rejects.toMatchObject({ code: "CONFLICT" });
     const spent = await Promise.allSettled(Array.from({ length: 2 }, () => caller().withdraw({ amount: 15000, phone: "+256700000000", requestId: randomUUID() })));
     expect(spent.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect((await caller().account()).wallet.payoutBalance).toBe(7000);
+    expect((await caller().account()).wallet.payoutBalance).toBe(vault.payout - 20000);
   });
   it("defers over-cap maturity without a ledger entry, permits existing-payout withdrawal, then settles exactly once", async () => {
     await topup(25000);
@@ -205,18 +210,18 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     const [pending] = await db.select().from(vaults).where(eq(vaults.id, vault.id));
     expect(pending).toMatchObject({ status: "active", completedAt: null });
     const requestId = randomUUID();
-    expect((await caller().withdraw({ amount: 27000, phone: "+256700000000", requestId })).status).toBe("paid");
+    expect((await caller().withdraw({ amount: vault.payout, phone: "+256700000000", requestId })).status).toBe("paid");
     const [afterWithdrawal] = await db.select().from(vaultWallets).where(and(eq(vaultWallets.userId, user.id), eq(vaultWallets.mode, "sandbox")));
-    expect(afterWithdrawal!.payoutBalance).toBe(MAX_BALANCE - 37000);
+    expect(afterWithdrawal!.payoutBalance).toBe(MAX_BALANCE - 10000 - vault.payout);
     expect(await db.select().from(vaultLedger).where(and(eq(vaultLedger.vaultId, vault.id), eq(vaultLedger.type, "maturity")))).toHaveLength(0);
     await Promise.all([reconcileMaturedVaults(), reconcileMaturedVaults(), ...Array.from({ length: 4 }, () => caller().account())]);
     const settled = await caller().account();
-    expect(settled.wallet).toEqual({ fundingBalance: 0, payoutBalance: MAX_BALANCE - 10000, totalLocked: 0, totalUnlocked: 27000 });
+    expect(settled.wallet).toEqual({ fundingBalance: 0, payoutBalance: MAX_BALANCE - 10000, totalLocked: 0, totalUnlocked: vault.payout });
     expect(settled.vaults[0]!.status).toBe("completed");
     expect(settled.transactions.filter(entry => entry.type === "maturity")).toHaveLength(1);
     expect(settled.transactions.filter(entry => entry.type === "withdrawal")).toHaveLength(1);
     expect(await reconcileMaturedVaults()).toBe(0);
-    await caller().withdraw({ amount: 27000, phone: "+256700000000", requestId });
+    await caller().withdraw({ amount: vault.payout, phone: "+256700000000", requestId });
     expect((await caller().account()).wallet.payoutBalance).toBe(MAX_BALANCE - 10000);
   });
   it("skips a larger due vault, credits smaller ones that fit, tracks headroom, and returns only completed count", async () => {
@@ -260,7 +265,7 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
       expect(badSnapshot).toMatchObject({ status: "active", completedAt: null });
       expect(badWallet!.payoutBalance).toBe(0);
       const settled = await otherCaller.account();
-      expect(settled.wallet.payoutBalance).toBe(27000);
+      expect(settled.wallet.payoutBalance).toBe(good.payout);
       expect(settled.transactions.filter(entry => entry.type === "maturity")).toHaveLength(1);
       expect(log.mock.calls).toEqual([["Vault maturity reconciliation failed", { userId: user.id, mode: "sandbox", code: "INTERNAL_SERVER_ERROR" }]]);
     } finally {
@@ -309,7 +314,8 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     expect(live.vaults).toHaveLength(0); expect(live.transactions).toHaveLength(0);
     await expect(topup(25000)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     await expect(caller().withdraw({ amount: 5000, phone: "+256700000000", requestId: randomUUID() })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-    expect((await caller().catalog()).plans.every(plan => !plan.enabled)).toBe(true);
+    expect((await caller().catalog()).plans).toEqual([]);
+    expect((await admin().adminSettings()).plans.every(plan => !plan.enabled)).toBe(true);
     vi.stubEnv("KOBO_PAYMENT_MODE", "sandbox");
     expect((await caller().account()).wallet.totalLocked).toBe(25000);
     const wallets = await db.select().from(vaultWallets).where(eq(vaultWallets.userId, user.id));
@@ -358,8 +364,8 @@ describe.skipIf(!isolated)("vault router with isolated MySQL-compatible database
     vi.stubEnv("KOBO_WEBHOOK_SECRET", "");
     expect((await post(event)).status).toBe(503);
   });
-  it("rejects duplicate/omitted settings durations without mutating existing settings", async () => {
-    await expect(admin().saveSettings({ plans: DEFAULT_PLANS.slice(0, 7), accountName: "Sandbox", phone: "+256700000000" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  it("rejects duplicate/missing package IDs without mutating existing settings", async () => {
+    await expect(admin().saveSettings({ plans: DEFAULT_PLANS.map(({ id, ...plan }) => plan), accountName: "Sandbox", phone: "+256700000000" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(admin().saveSettings({ plans: DEFAULT_PLANS.map(() => DEFAULT_PLANS[0]!), accountName: "Sandbox", phone: "+256700000000" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect((await admin().adminSettings()).plans).toEqual(DEFAULT_PLANS);
   });

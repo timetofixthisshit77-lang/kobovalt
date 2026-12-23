@@ -63,6 +63,8 @@ export async function getDb() {
   return _db;
 }
 
+export const getAuthDatabase = getDb;
+
 function getAffectedRows(result: unknown): number {
   const header = Array.isArray(result) ? result[0] : result;
   const affectedRows = (header as { affectedRows?: unknown } | null)?.affectedRows;

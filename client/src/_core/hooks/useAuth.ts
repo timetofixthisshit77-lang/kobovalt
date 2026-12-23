@@ -1,99 +1,92 @@
-import { loginError, startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
-import { TRPCClientError } from "@trpc/client";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+type Credentials = { identifier: string; password: string };
+type Signup = Credentials & { name: string };
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
   redirectPath?: string;
 };
-
-export function useAuth(options?: UseAuthOptions) {
-  // Login is started via startLogin() in the effect below, only when we actually
-  // navigate — never during render. startLogin() mints a one-time nonce + writes
-  // the state cookie, so calling it per render would overwrite the cookie and
-  // desync it from an in-flight login's `state`.
-  const { redirectOnUnauthenticated = false, redirectPath } = options ?? {};
-  const utils = trpc.useUtils();
-
-  const meQuery = trpc.auth.me.useQuery(undefined, {
-    retry: false,
-    refetchOnWindowFocus: false,
+async function accountRequest(path: string, body: unknown) {
+  const response = await fetch(`/api/account/${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
-
-  const logoutMutation = trpc.auth.logout.useMutation({
-    onSuccess: () => {
-      utils.auth.me.setData(undefined, null);
-    },
-  });
-
-  const logout = useCallback(async () => {
-    try {
-      await logoutMutation.mutateAsync();
-    } catch (error: unknown) {
-      if (
-        error instanceof TRPCClientError &&
-        error.data?.code === "UNAUTHORIZED"
-      ) {
-        return;
-      }
-      throw error;
-    } finally {
-      // Clear the Preview auto-login token mirrored into sessionStorage, so
-      // header-based sessions (Safari ITP / WebView) are logged out too. The
-      // backend cookie is cleared by the logout mutation.
-      try {
-        sessionStorage.removeItem("manus-cookie");
-      } catch {}
-      utils.auth.me.setData(undefined, null);
-      await utils.auth.me.invalidate();
-    }
-  }, [logoutMutation, utils]);
-
-  const state = useMemo(() => {
-    localStorage.setItem(
-      "manus-runtime-user-info",
-      JSON.stringify(meQuery.data)
+  const data = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      data?.error?.message ??
+        data?.message ??
+        "Account request failed. Please try again."
     );
-    return {
-      user: meQuery.data ?? null,
-      loading: meQuery.isLoading || logoutMutation.isPending,
-      error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
-    };
-  }, [
-    meQuery.data,
-    meQuery.error,
-    meQuery.isLoading,
-    logoutMutation.error,
-    logoutMutation.isPending,
-  ]);
-
-  useEffect(() => {
-    if (!redirectOnUnauthenticated) return;
-    if (meQuery.isLoading || logoutMutation.isPending) return;
-    if (state.user) return;
-    if (typeof window === "undefined") return;
-    if (redirectPath && window.location.pathname === redirectPath) return;
-    if (loginError()) return;
-
-    // Navigate at this moment only. startLogin() mints the nonce + cookie itself.
-    if (redirectPath) {
-      window.location.href = redirectPath;
-    } else {
-      startLogin();
+  return data;
+}
+export function useAuth(options: UseAuthOptions = {}) {
+  const utils = trpc.useUtils();
+  const me = trpc.auth.me.useQuery(undefined, {
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const [busy, setBusy] = useState(false);
+  async function refreshIdentity() {
+    await utils.invalidate();
+    return me.refetch();
+  }
+  const login = useCallback(
+    async (credentials: Credentials) => {
+      setBusy(true);
+      try {
+        await accountRequest("sign-in", { ...credentials, rememberMe: true });
+        await refreshIdentity();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [utils, me.refetch]
+  );
+  const signup = useCallback(
+    async (credentials: Signup) => {
+      setBusy(true);
+      try {
+        await accountRequest("sign-up", credentials);
+        await refreshIdentity();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [utils, me.refetch]
+  );
+  const logout = useCallback(async () => {
+    setBusy(true);
+    try {
+      await accountRequest("sign-out", {});
+      utils.auth.me.setData(undefined, null);
+      utils.vault.account.reset();
+      await utils.auth.me.invalidate();
+    } finally {
+      setBusy(false);
     }
+  }, [utils]);
+  useEffect(() => {
+    if (options.redirectOnUnauthenticated && !me.isLoading && !me.data)
+      window.location.assign(options.redirectPath ?? "/account?auth=login");
   }, [
-    redirectOnUnauthenticated,
-    redirectPath,
-    logoutMutation.isPending,
-    meQuery.isLoading,
-    state.user,
+    me.data,
+    me.isLoading,
+    options.redirectOnUnauthenticated,
+    options.redirectPath,
   ]);
-
   return {
-    ...state,
-    refresh: () => meQuery.refetch(),
+    user: me.data ?? null,
+    loading: me.isLoading,
+    authBusy: busy,
+    error: me.error,
+    isAuthenticated: !!me.data,
+    refresh: () => me.refetch(),
+    login,
+    signup,
     logout,
   };
 }

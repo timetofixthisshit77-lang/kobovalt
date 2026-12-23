@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { sql } from "drizzle-orm";
-import { vaultLedger, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
+import { authAccounts, authRuntimeSecrets, authSessions, authUserPhones, authUsers, authVerifications, vaultLedger, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
 import { paymentMode } from "./vault.mode";
 import { requireDb } from "./vault.service";
 
@@ -17,6 +17,12 @@ export async function databaseHealth() {
     db.select().from(vaults).limit(1),
     db.select().from(vaultLedger).limit(1),
     db.select().from(vaultSettings).limit(1),
+    db.select().from(authUsers).limit(1),
+    db.select().from(authSessions).limit(1),
+    db.select().from(authAccounts).limit(1),
+    db.select().from(authVerifications).limit(1),
+    db.select().from(authUserPhones).limit(1),
+    db.select().from(authRuntimeSecrets).limit(1),
   ]);
   return { status: "healthy" as const, database: "connected" as const, paymentMode: paymentMode() };
 }

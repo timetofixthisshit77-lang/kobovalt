@@ -1,5 +1,6 @@
 import { bigint, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 import type { Plan } from "../shared/vault";
+export { authUsers, authSessions, authAccounts, authVerifications, authUserPhones, authRuntimeSecrets } from "../server/kobo-auth-schema";
 
 /**
  * Core user table backing auth flow.
@@ -41,6 +42,7 @@ export const vaultWallets = mysqlTable("vault_wallets", {
 export const vaults = mysqlTable("vaults", {
   id: varchar("id", { length: 36 }).primaryKey(),
   userId: int("userId").notNull().references(() => users.id),
+  packageId: varchar("packageId", { length: 64 }),
   mode: mysqlEnum("mode", ["sandbox", "live"]).notNull(),
   days: int("days").notNull(),
   name: varchar("name", { length: 120 }).notNull(),
