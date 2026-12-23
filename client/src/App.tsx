@@ -1,56 +1,217 @@
+import { useEffect, lazy, Suspense } from "react";
+import { Route, Switch, Link, useLocation } from "wouter";
+import {
+  ArrowUpRight,
+  Home as HomeIcon,
+  Layers3,
+  Wallet,
+  ShieldCheck,
+  HelpCircle,
+  LogOut,
+  ChevronDown,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/NotFound";
-import { useEffect } from "react";
-import { toast } from "sonner";
-import { Route, Switch } from "wouter";
-import ErrorBoundary from "./components/ErrorBoundary";
-import { loginErrorMessage } from "./const";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { useState } from "react";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import ErrorBoundary from "./components/ErrorBoundary";
+import NotFound from "./pages/NotFound";
+import { useKobo } from "./hooks/useKobo";
+import { loginErrorMessage, startLogin } from "./const";
 import Home from "./pages/Home";
+import ActivePlans from "./pages/ActivePlans";
+const Account = lazy(() => import("./pages/Account"));
+const Admin = lazy(() => import("./pages/Admin"));
 
-// NOTE: About pages
-// - When the app has many pages, lazy-load them instead of importing each one above:
-//   `const Foo = lazy(() => import("./pages/Foo"))`, and wrap `<Switch>` in `<Suspense>`
-// - A page imported above is fetched on every load, and Preview requests each source file
-//   separately, so the number of requests grows with the number of pages
-
-function Router() {
-  // make sure to consider if you need authentication for certain routes
+export function VaultMark({ small = false }: { small?: boolean }) {
   return (
-    <Switch>
-      <Route path={"/"} component={Home} />
-      <Route path={"/404"} component={NotFound} />
-      {/* Final fallback route */}
-      <Route component={NotFound} />
-    </Switch>
+    <span className={`vault-mark ${small ? "small" : ""}`}>
+      <svg
+        width="28"
+        height="30"
+        viewBox="0 0 28 30"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M14 2 25 8v14l-11 6L3 22V8L14 2Z"
+          stroke="currentColor"
+          strokeWidth="2"
+        />
+        <path
+          d="m9 10 5 5 5-5M14 15v7"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
   );
 }
-
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
-
-function App() {
+function KoboApp() {
+  const k = useKobo();
+  const [location] = useLocation();
+  const [help, setHelp] = useState(false);
   useEffect(() => {
     const message = loginErrorMessage();
     if (message) toast.error(message);
   }, []);
-
+  const tabs = [
+    { path: "/", label: "Home", icon: HomeIcon },
+    { path: "/active-plans", label: "Active Plans", icon: Layers3 },
+    { path: "/account", label: "Account", icon: Wallet },
+    ...(k.user?.role === "admin"
+      ? [{ path: "/admin", label: "Admin Control", icon: ShieldCheck }]
+      : []),
+  ];
+  return (
+    <div className="app-shell">
+      <header className="site-header">
+        <div className="header-inner">
+          <Link href="/" className="brand" aria-label="KoboValt Home">
+            <VaultMark />
+            <span>
+              Kobo<span className="brand-accent">Valt</span>
+              <small>TIME WELL INVESTED</small>
+            </span>
+          </Link>
+          <nav className="desktop-nav" aria-label="Main navigation">
+            {tabs.map(t => (
+              <Link
+                key={t.path}
+                href={t.path}
+                className={location === t.path ? "selected" : ""}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <span className="mode-pill">
+              <span className="live-dot" />
+              {k.isDemo
+                ? "Demo portfolio"
+                : k.mode === "sandbox"
+                  ? "Sandbox mode"
+                  : "Live account"}
+            </span>
+            <button
+              className="icon-button help-button"
+              aria-label="How KoboValt works"
+              onClick={() => setHelp(true)}
+            >
+              <HelpCircle size={19} />
+            </button>
+            {k.user ? (
+              <Link href="/account" className="avatar" title="Your account">
+                {(k.user.name ?? "K V")
+                  .split(" ")
+                  .map(s => s[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase()}
+              </Link>
+            ) : (
+              <button className="button sign-in" onClick={() => startLogin()}>
+                Sign in <ArrowUpRight size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+      <main className="main-content">
+        <Suspense
+          fallback={<div className="empty-state">Loading your screen…</div>}
+        >
+          <Switch>
+            <Route path="/">{() => <Home k={k} />}</Route>
+            <Route path="/active-plans">{() => <ActivePlans k={k} />}</Route>
+            <Route path="/account">{() => <Account k={k} />}</Route>
+            <Route path="/admin">{() => <Admin k={k} />}</Route>
+            <Route component={NotFound} />
+          </Switch>
+        </Suspense>
+      </main>
+      <footer className="page-footer">
+        <span>© {new Date().getFullYear()} KoboValt</span>
+        <span>
+          <ShieldCheck size={13} />
+          {k.mode === "sandbox"
+            ? "Sandbox environment · No real funds"
+            : "Server-verified term tracking"}
+        </span>
+        <button onClick={() => setHelp(true)}>
+          How it works <ArrowUpRight size={12} />
+        </button>
+      </footer>
+      <nav className="bottom-nav" aria-label="Bottom navigation">
+        {tabs.map(t => (
+          <Link
+            key={t.path}
+            href={t.path}
+            aria-current={location === t.path ? "page" : undefined}
+            className={location === t.path ? "active" : ""}
+          >
+            <t.icon size={19} strokeWidth={1.7} />
+            <span>{t.label}</span>
+            {location === t.path && <i />}
+          </Link>
+        ))}
+      </nav>
+      <Dialog open={help} onOpenChange={setHelp}>
+        <DialogContent className="kobo-dialog">
+          <DialogHeader>
+            <DialogTitle>Small steps. Longer horizons.</DialogTitle>
+            <DialogDescription>
+              How your KoboValt savings journey works.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="how-steps">
+            <p>
+              <strong>01 · Add funds in Account</strong>Tap Top Up to open
+              Mobile Money payment details. Verified payments credit your
+              funding balance automatically.
+            </p>
+            <p>
+              <strong>02 · Choose your term</strong>Pick 28, 45, 60, 90, 120,
+              180, 270 or 365 days. Review the amount and total payout, then
+              lock your funds.
+            </p>
+            <p>
+              <strong>03 · Watch your progress</strong>Accrual tracks
+              continuously. Funds remain locked for the full term and unlock
+              automatically into your payout balance.
+            </p>
+            <div className="info-note">
+              This application currently uses sandbox funds and illustrative
+              payouts. No real money is received or sent; returns are not
+              guaranteed. A production payment-provider integration is required
+              before collecting funds.
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+export default function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
+      <ThemeProvider defaultTheme="dark">
         <TooltipProvider>
-          <Toaster />
-          <Router />
+          <Toaster position="top-right" richColors />
+          <KoboApp />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );
 }
-
-export default App;

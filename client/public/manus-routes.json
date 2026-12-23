@@ -1,0 +1,8 @@
+{
+  "routes": [
+    { "path": "/", "title": "Home" },
+    { "path": "/active-plans", "title": "Active Plans" },
+    { "path": "/account", "title": "Account" },
+    { "path": "/admin", "title": "Admin Control" }
+  ]
+}

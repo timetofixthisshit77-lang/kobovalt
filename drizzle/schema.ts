@@ -1,4 +1,5 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { bigint, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import type { Plan } from "../shared/vault";
 
 /**
  * Core user table backing auth flow.
@@ -27,4 +28,56 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-// TODO: Add your tables here
+const money = (name: string) => bigint(name, { mode: "number", unsigned: true });
+const millis = (name: string) => bigint(name, { mode: "number", unsigned: true });
+
+export const vaultWallets = mysqlTable("vault_wallets", {
+  userId: int("userId").notNull().references(() => users.id),
+  mode: mysqlEnum("mode", ["sandbox", "live"]).notNull(),
+  fundingBalance: money("fundingBalance").notNull().default(0),
+  payoutBalance: money("payoutBalance").notNull().default(0),
+}, table => [primaryKey({ columns: [table.userId, table.mode] })]);
+
+export const vaults = mysqlTable("vaults", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  userId: int("userId").notNull().references(() => users.id),
+  mode: mysqlEnum("mode", ["sandbox", "live"]).notNull(),
+  days: int("days").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  amount: money("amount").notNull(),
+  payout: money("payout").notNull(),
+  startTime: millis("startTime").notNull(),
+  unlockTime: millis("unlockTime").notNull(),
+  status: mysqlEnum("status", ["active", "completed"]).notNull().default("active"),
+  completedAt: millis("completedAt"),
+}, table => [
+  index("vault_owner_mode").on(table.userId, table.mode),
+  index("vault_maturity").on(table.status, table.unlockTime),
+]);
+
+export const vaultLedger = mysqlTable("vault_ledger", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  ledgerKey: varchar("ledgerKey", { length: 191 }).notNull(),
+  userId: int("userId").notNull().references(() => users.id),
+  mode: mysqlEnum("mode", ["sandbox", "live"]).notNull(),
+  type: mysqlEnum("type", ["topup", "lock", "maturity", "withdrawal"]).notNull(),
+  amount: money("amount").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("UGX"),
+  createdAt: millis("createdAt").notNull(),
+  status: varchar("status", { length: 32 }).notNull(),
+  reference: varchar("reference", { length: 64 }).notNull(),
+  requestHash: varchar("requestHash", { length: 64 }).notNull(),
+  phone: varchar("phone", { length: 32 }),
+  vaultId: varchar("vaultId", { length: 36 }).references(() => vaults.id),
+}, table => [
+  uniqueIndex("vault_ledger_key").on(table.ledgerKey),
+  uniqueIndex("vault_ledger_reference_mode").on(table.reference, table.mode),
+  index("vault_ledger_owner_mode").on(table.userId, table.mode),
+]);
+
+export const vaultSettings = mysqlTable("vault_settings", {
+  mode: mysqlEnum("mode", ["sandbox", "live"]).primaryKey(),
+  accountName: varchar("accountName", { length: 120 }).notNull(),
+  phone: varchar("phone", { length: 32 }).notNull(),
+  plans: json("plans").$type<Plan[]>().notNull(),
+});
