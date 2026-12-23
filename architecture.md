@@ -4,7 +4,7 @@ React/TypeScript/Vite, Express/tRPC and Drizzle/MySQL. Better Auth replaces Manu
 
 ## Design
 
-Preserve dark editorial fintech styling: ink-black canvas #0c0f13, slate cards, emerald #35dca0 and champagne gold #d4b976. Manrope headings, DM Sans UI, tabular numbers. Four-column desktop catalog with compact tier filters and single-column mobile cards. Fixed role-aware bottom navigation. Account has clear signup/login switching and accessible form labels. Admin exposes package editing in structured cards with live derived payout previews and explicit delete confirmation. Responsive layouts, 160ms feedback and reduced-motion support.
+Use a luxury Obsidian & Gold fintech system: #09090B/#0E0F12 canvas, #141519 matte cards, subtle metallic gold borders, off-white typography, #10B981 for positive accrual, and gradient-gold primary actions with tactile feedback. Active navigation and short/medium/long tier badges use brushed gold. Manrope headings, DM Sans UI, tabular numbers. Four-column desktop catalog with compact tier filters and single-column mobile cards. Fixed role-aware bottom navigation; admin navigation polls pending money requests and displays a combined badge. Account has accessible signup/login, logged-in password change, and a status-badged activity ledger. Admin exposes package editing in structured cards with live derived payout previews and explicit delete confirmation. Responsive layouts, 160ms feedback and reduced-motion support.
 
 ## Domain
 
@@ -14,7 +14,7 @@ Funds are separated into top-up and matured payout balances. Payouts are non-rei
 
 ## Payment boundaries
 
-Mobile Money payment details are fetched only in Account → Top Up. Sandbox transactions are automatic and labeled; production collection/disbursement remains unavailable until a genuine provider adapter and credentials are connected. HMAC callback foundation cannot mint money from arbitrary transaction IDs. Logged-out demo portfolios are illustrative only; activating a plan always requires login.
+Mobile Money payment details are fetched only in Account → Top Up; recipient numbers include one-tap copy controls. Users transfer directly to admin-configured MTN/Airtel numbers and submit transaction IDs. Deposits and withdrawals remain pending until manually reviewed and recorded by an admin; no external gateway/API is used. Logged-out demo portfolios are illustrative only; activating a plan always requires login.
 
 ## Persistence, tests, and delivery
 

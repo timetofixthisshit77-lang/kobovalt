@@ -85,6 +85,9 @@ test("manual Mobile Money deposit is credited only after permanent-admin approva
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("KoboValt Test Receiver · +256700000007", { exact: true })).toBeVisible();
   await expect(dialog.getByText("KoboValt Test Airtel · +256750000007", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Copy Number" })).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Copy Number" }).first().click();
+  await expect(page.getByText("Copied!", { exact: true })).toBeVisible();
   await dialog.getByLabel("Network").selectOption("mtn");
   await dialog.getByLabel("Amount (UGX)").fill("25000");
   await dialog.getByLabel("Sender Mobile Money phone").fill("+256700123456");
@@ -92,18 +95,22 @@ test("manual Mobile Money deposit is credited only after permanent-admin approva
   await dialog.getByRole("button", { name: "Submit for manual review" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText(/pending admin review; your balance has not been credited/i)).toBeVisible();
+  await expect(page.locator(".transaction-status.status-pending").first()).toBeVisible();
   const beforeApproval = await page.request.get("/api/trpc/vault.account?input=%7B%22json%22%3Anull%7D");
   expect(beforeApproval.status()).toBe(200);
   expect((await beforeApproval.json()).result.data.json.wallet.fundingBalance).toBe(0);
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await login(page, adminEmail, testPassword);
+  const adminTab = page.getByRole("navigation", { name: "Bottom navigation" }).getByRole("link", { name: /Admin Control/ });
+  await expect(adminTab.locator(".nav-pending-badge")).toHaveText("1");
   await page.goto("/admin");
   const deposit = page.locator(".activity-row").filter({ hasText: txId });
   await expect(deposit).toBeVisible();
   await deposit.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(deposit.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   await expect(deposit).toContainText("approved");
+  await expect(page.getByRole("navigation", { name: "Bottom navigation" }).locator(".nav-pending-badge")).toHaveCount(0);
 
   await page.goto("/account");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();

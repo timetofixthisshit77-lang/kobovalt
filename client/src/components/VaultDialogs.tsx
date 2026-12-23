@@ -5,6 +5,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   Smartphone,
+  Copy,
 } from "lucide-react";
 import {
   Dialog,
@@ -154,6 +155,25 @@ export function MoneyDialog({
   const submitDeposit = trpc.vault.submitDeposit.useMutation();
   const requestWithdrawal = trpc.vault.requestWithdrawal.useMutation();
   const utils = trpc.useUtils();
+  async function copyNumber(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = value;
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      if (!copied) {
+        toast.error("Could not copy the number. Please copy it manually.");
+        return;
+      }
+    }
+    toast.success("Copied!");
+  }
   async function submit() {
     setBusy(true);
     setError("");
@@ -240,17 +260,13 @@ export function MoneyDialog({
                 <p>Loading payment details…</p>
               ) : details.data ? (
                 <>
-                  <div>
+                  <div className="payment-recipient">
                     <span>MTN Mobile Money</span>
-                    <strong>
-                      {details.data.mtnName} · {details.data.mtnNumber}
-                    </strong>
+                    <div className="payment-number-row"><strong>{details.data.mtnName} · {details.data.mtnNumber}</strong><button type="button" className="copy-number-button" disabled={!details.data.mtnNumber} onClick={() => void copyNumber(details.data!.mtnNumber)}><Copy size={12} /> Copy Number</button></div>
                   </div>
-                  <div>
+                  <div className="payment-recipient">
                     <span>Airtel Money</span>
-                    <strong>
-                      {details.data.airtelName} · {details.data.airtelNumber}
-                    </strong>
+                    <div className="payment-number-row"><strong>{details.data.airtelName} · {details.data.airtelNumber}</strong><button type="button" className="copy-number-button" disabled={!details.data.airtelNumber} onClick={() => void copyNumber(details.data!.airtelNumber)}><Copy size={12} /> Copy Number</button></div>
                   </div>
                   {details.data.instructions && (
                     <p>{details.data.instructions}</p>

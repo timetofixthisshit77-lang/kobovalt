@@ -1,0 +1,43 @@
+/* KoboValt Obsidian & Gold visual system */
+:root {
+  --background: #09090b;
+  --card: #141519;
+  --border: rgba(212, 175, 55, 0.25);
+  --emerald: #10b981;
+  --gold: #d4af37;
+  --foreground: #f4f1e8;
+  color-scheme: dark;
+}
+body { background: #09090b; color: #f4f1e8; }
+.app-shell { background: radial-gradient(ellipse at 50% -20%, rgba(212,175,55,.065), transparent 45%), #09090b; }
+.site-header, .bottom-nav { background: rgba(14,15,18,.94); border-color: rgba(212,175,55,.25); backdrop-filter: blur(18px); }
+.plan-card, .wallet-grid article, .auth-card, .package-editor, .admin-payment, .funding-card, .payout-card, .activity-table, .tracking-summary, .portfolio-stats { border-color: rgba(212,175,55,.25); background-color: #141519; }
+.plan-card:hover, .package-editor:hover { border-color: rgba(245,208,97,.58); box-shadow: 0 14px 40px rgba(0,0,0,.32), 0 0 24px rgba(212,175,55,.08); }
+.button.primary, .button.plan-button, .button.gold-button, .button.sign-in, .auth-card button[type="submit"], .money-dialog button[type="submit"], .admin-payment button.primary, .plan-card .button {
+  background: linear-gradient(135deg, #F5D061 0%, #D4AF37 50%, #AA821C 100%);
+  color: #09090B; border: 1px solid rgba(255,226,133,.7); font-weight: 700;
+  box-shadow: 0 5px 18px rgba(212,175,55,.16); transition: transform .16s ease, box-shadow .2s ease, filter .2s ease;
+}
+.button.primary:hover, .button.plan-button:hover, .button.gold-button:hover, .button.sign-in:hover, .auth-card button[type="submit"]:hover, .money-dialog button[type="submit"]:hover, .admin-payment button.primary:hover, .plan-card .button:hover {
+  filter: brightness(1.07); box-shadow: 0 7px 24px rgba(212,175,55,.31), 0 0 18px rgba(245,208,97,.18);
+}
+.button.primary:active, .button.plan-button:active, .button.gold-button:active, .button.sign-in:active, .plan-card .button:active { transform: scale(.98); }
+.button.primary:disabled, .plan-card .button:disabled { opacity: .55; filter: grayscale(.25); }
+.button.secondary { border-color: rgba(212,175,55,.3); color: #e7d89f; background: #17181c; }
+.brand-accent, .emerald, .plan-daily, .plan-interest { color: #10b981; }
+.term-chip, .small-tag, .number-tag { color: #f2d77a; border-color: rgba(212,175,55,.46); background: linear-gradient(135deg, rgba(245,208,97,.14), rgba(170,130,28,.08)); }
+.term-chip.popular { color: #09090b; background: linear-gradient(135deg,#F5D061,#D4AF37 55%,#AA821C); border-color: #f5d061; }
+.desktop-nav a.selected { color: #f5d061; }
+.desktop-nav a.selected:after, .bottom-nav a.active i { background: linear-gradient(90deg,#F5D061,#AA821C); box-shadow: 0 0 12px rgba(212,175,55,.45); }
+.bottom-nav a.active { color: #f5d061; }
+.auth-tabs button.active { background: rgba(212,175,55,.16); color: #f5d061; }
+.field-label input, .field-label select, .password-field input { border-color: rgba(212,175,55,.22); background: #0e0f12; color: #f4f1e8; }
+.field-label input:focus, .field-label select:focus { border-color: #d4af37; box-shadow: 0 0 0 2px rgba(212,175,55,.14); }
+.payment-number-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.copy-number-button { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; padding:7px 10px; border:1px solid rgba(212,175,55,.35); border-radius:7px; color:#f5d061; background:#1b1b1f; font-size:10px; }
+.copy-number-button:hover { background:rgba(212,175,55,.13); }
+.transaction-status { display:inline-flex; width:max-content; align-items:center; border:1px solid rgba(212,175,55,.3); border-radius:999px; padding:4px 9px; color:#e8d38b; background:rgba(212,175,55,.09); font-size:9px; }
+.transaction-status.status-completed, .transaction-status.status-approved { color:#10b981; border-color:rgba(16,185,129,.3); background:rgba(16,185,129,.08); }
+.transaction-status.status-rejected { color:#f2a5a0; border-color:rgba(239,90,90,.3); background:rgba(239,90,90,.08); }
+.nav-pending-badge { display:inline-flex; min-width:17px; height:17px; padding:0 5px; align-items:center; justify-content:center; border-radius:999px; color:#09090b; background:linear-gradient(135deg,#F5D061,#D4AF37 55%,#AA821C); font-size:9px; font-weight:800; line-height:1; margin-left:6px; }
+@media (max-width:600px) { .copy-number-button { padding:6px 8px; font-size:9px; } .payment-number-row { align-items:flex-start; } }

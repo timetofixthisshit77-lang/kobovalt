@@ -28,6 +28,15 @@ export default function Account({ k }: { k: KoboState }) {
     maturity: "Maturity payout",
     withdrawal: "Payout withdrawal",
   };
+  function historyStatus(type: string, status: string) {
+    const normalized = status.toLowerCase();
+    if (normalized.includes("reject")) return "Rejected";
+    if (normalized.includes("pending")) return "Pending";
+    if (normalized.includes("approv")) return "Approved";
+    if (["paid", "completed", "complete", "matured", "credited"].some(x => normalized.includes(x))) return "Completed";
+    if (type === "lock") return "Completed";
+    return status.charAt(0).toUpperCase() + status.slice(1);
+  }
   if (k.loading)
     return <div className="empty-state">Loading your account…</div>;
   if (!k.user) return <AccountAuth k={k} />;
@@ -155,7 +164,7 @@ export default function Account({ k }: { k: KoboState }) {
               </span>
               <div>
                 <strong>{labels[t.type]}</strong>
-                <small>{t.status}</small>
+                <small>{historyStatus(t.type, t.status)}</small>
               </div>
             </div>
             <span className="activity-date">
@@ -165,7 +174,7 @@ export default function Account({ k }: { k: KoboState }) {
                 year: "numeric",
               })}
             </span>
-            <span className="transaction-status">{t.status}</span>
+            <span className={`transaction-status status-${historyStatus(t.type, t.status).toLowerCase()}`}>{historyStatus(t.type, t.status)}</span>
             <strong
               className={`activity-amount ${t.type === "topup" || t.type === "maturity" ? "emerald" : ""}`}
             >

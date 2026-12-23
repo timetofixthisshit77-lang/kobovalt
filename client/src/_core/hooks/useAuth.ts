@@ -14,13 +14,21 @@ async function accountRequest(path: string, body: unknown) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(
+  const raw = await response.text();
+  let data: any = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message =
       data?.error?.message ??
-        data?.message ??
-        "Account request failed. Please try again."
-    );
+      data?.message ??
+      (raw.trim() && raw.length <= 300 ? raw.trim() : "") ??
+      `Account request failed (${response.status} ${response.statusText}).`;
+    throw new Error(message || `Account request failed (${response.status} ${response.statusText}).`);
+  }
   return data;
 }
 export function useAuth(options: UseAuthOptions = {}) {

@@ -25,6 +25,7 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import ErrorBoundary from "./components/ErrorBoundary";
 import NotFound from "./pages/NotFound";
 import { useKobo } from "./hooks/useKobo";
+import { trpc } from "@/lib/trpc";
 import { loginErrorMessage, startLogin } from "./const";
 import Home from "./pages/Home";
 import ActivePlans from "./pages/ActivePlans";
@@ -59,6 +60,12 @@ export function VaultMark({ small = false }: { small?: boolean }) {
 }
 function KoboApp() {
   const k = useKobo();
+  const pendingQueue = trpc.vault.adminMoneyRequests.useQuery(undefined, {
+    enabled: k.user?.role === "admin",
+    refetchInterval: 15000,
+    retry: false,
+  });
+  const pendingCount = (pendingQueue.data?.pendingDeposits?.length ?? 0) + (pendingQueue.data?.pendingWithdrawals?.length ?? 0);
   const [location] = useLocation();
   const [help, setHelp] = useState(false);
   useEffect(() => {
@@ -163,6 +170,7 @@ function KoboApp() {
           >
             <t.icon size={19} strokeWidth={1.7} />
             <span>{t.label}</span>
+            {t.label === "Admin Control" && pendingCount > 0 && <b className="nav-pending-badge" aria-label={`${pendingCount} pending requests`}>{pendingCount > 99 ? "99+" : pendingCount}</b>}
             {location === t.path && <i />}
           </Link>
         ))}

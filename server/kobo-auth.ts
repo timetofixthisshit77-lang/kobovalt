@@ -336,15 +336,25 @@ export function registerKoboAuthRoutes(app: Express) {
           error: { message: "Too many attempts. Please try again shortly." },
         });
       }
-      if (!result.ok)
+      if (!result.ok) {
+        const failure: any = await result.clone().json().catch(() => null);
+        const backendMessage =
+          failure?.message ?? failure?.error?.message ?? failure?.error;
+        const duplicate =
+          result.status === 409 ||
+          /already exists|user already exists|email.*taken/i.test(
+            String(backendMessage ?? "")
+          );
         return res.status(result.status).json({
           error: {
-            message:
-              result.status === 409
-                ? "An account already exists for this identifier"
-                : "Unable to create account",
+            message: duplicate
+              ? "An account already exists for this identifier. Log in instead."
+              : typeof backendMessage === "string"
+                ? backendMessage
+                : `Account creation failed (${result.status} ${result.statusText}).`,
           },
         });
+      }
       const payload: any = await result.clone().json();
       const authId = payload.user?.id;
       if (!authId)
@@ -365,10 +375,12 @@ export function registerKoboAuthRoutes(app: Express) {
       return res
         .status(201)
         .json({ success: true, user: safeUser(appUser, ident.phone) });
-    } catch {
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      console.error("KoboValt signup failed", code ?? "AUTH_ERROR");
       return res
         .status(400)
-        .json({ error: { message: "Unable to create account" } });
+        .json({ error: { message: code ? `Account creation failed (${code}).` : "Account creation failed. Please try logging in if you already have an account." } });
     }
   });
   app.post("/api/account/sign-in", async (req: Request, res: Response) => {
