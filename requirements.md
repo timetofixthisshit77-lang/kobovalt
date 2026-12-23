@@ -4,7 +4,7 @@ KoboValt uses a modern deep-slate/black interface with emerald and gold accents.
 
 ## Accounts
 
-Account offers application-owned Sign Up and Log In with email or Uganda phone identifier and password. Better Auth handles hashing, session lifecycle and security. New signups always have user role; an explicitly seeded admin can log in immediately with credentials delivered privately in the task summary. Sessions persist across refresh, expire and revoke on logout. Backend session checks protect vault activation and all wallet operations. Admin navigation appears only for authenticated admin roles. Phone/email identifiers are not ownership-verified without an SMS/mail provider; do not pretend verification or password reset is available.
+Account offers application-owned Sign Up and Log In with email or Uganda phone identifier and password. Better Auth handles hashing, session lifecycle and security. New signups have the user role by default; the normalized exact email `brightreachstudio7@gmail.com` is the permanent administrator, enforced server-side on signup and login/session mapping in both authentication and app user records. Seeding is idempotent and never replaces an existing password. Sessions persist across refresh, expire and revoke on logout. Backend session checks protect vault activation and all wallet operations. An authenticated admin sees exactly four bottom tabs: Home, Active Plans, Account, and Admin Control. Phone/email identifiers are not ownership-verified without an SMS/mail provider; do not pretend verification or password reset is available.
 
 ## Editable packages
 

@@ -7,7 +7,7 @@ import { getAuthDatabase } from "../server/db";
 import { mkdir, writeFile, chmod, access } from "node:fs/promises";
 import { dirname } from "node:path";
 
-const EMAIL = process.env.KOBO_ADMIN_SEED_EMAIL ?? "admin@kobovalt.local";
+const EMAIL = process.env.KOBO_ADMIN_SEED_EMAIL ?? "brightreachstudio7@gmail.com";
 const OUT =
   process.env.KOBO_ADMIN_SEED_OUT ?? "/tmp/kobovalt-admin-credentials.json";
 async function main() {
@@ -20,10 +20,12 @@ async function main() {
       .where(eq(authUsers.email, EMAIL))
       .limit(1);
     if (existing[0]) {
-      throw Object.assign(
-        new Error("Account already exists; no password or role was changed"),
-        { code: "ACCOUNT_EXISTS" }
-      );
+      const mapped = await mapToAppUser(existing[0].id);
+      if (!mapped) throw new Error("Existing admin mapping failed");
+      await db.update(authUsers).set({ role: "admin" }).where(eq(authUsers.id, existing[0].id));
+      await db.update(users).set({ role: "admin" }).where(eq(users.id, mapped.id));
+      console.log("Permanent admin role ensured; existing password was preserved.");
+      return;
     }
     let outputExists = true;
     try {
@@ -56,19 +58,15 @@ async function main() {
     await chmod(OUT, 0o600);
     const mapped = await mapToAppUser(result.user.id);
     if (!mapped) throw new Error("Admin mapping failed");
-    await db
-      .update(users)
-      .set({ role: "admin" })
-      .where(eq(users.id, mapped.id));
     console.log(
-      "Admin seeded. Credentials were saved to the private output file."
+      "Permanent admin seeded. Credentials were saved to the private output file."
     );
   } finally {
     await db.$client.end();
   }
 }
 main().catch(error => {
-  const code = ["ACCOUNT_EXISTS", "CREDENTIALS_EXIST"].includes(error?.code)
+  const code = ["CREDENTIALS_EXIST"].includes(error?.code)
     ? error.code
     : "unknown";
   console.error(`Admin seed failed (${code})`);

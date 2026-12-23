@@ -12,6 +12,10 @@ import {
 import type { Express, Request, Response } from "express";
 
 const PHONE_EMAIL = "@phone.kobovalt.invalid";
+export const PERMANENT_ADMIN_EMAIL = "brightreachstudio7@gmail.com";
+export function isPermanentAdminEmail(email?: string | null): boolean {
+  return email?.trim().toLowerCase() === PERMANENT_ADMIN_EMAIL;
+}
 const PREVIEW_HOSTS = [
   "8328-is3l1z6h78r893sac28a4-180d8e89.us5.manus.computer",
   "3000-is3l1z6h78r893sac28a4-180d8e89.us5.manus.computer",
@@ -115,7 +119,12 @@ function makeAuth() {
         user: {
           create: {
             before: async user => {
-              return { data: { ...user, role: "user" } };
+              return {
+                data: {
+                  ...user,
+                  role: isPermanentAdminEmail(user.email) ? "admin" : "user",
+                },
+              };
             },
           },
         },
@@ -506,11 +515,19 @@ export async function mapToAppUser(authId: string, phone?: string) {
   const { users } = await import("../drizzle/schema");
   const { upsertUser, getUserByOpenId } = await import("./db");
   const openId = `local:${authId}`.slice(0, 64);
+  const permanentAdmin = isPermanentAdminEmail(authRow.email);
+  if (permanentAdmin && authRow.role !== "admin") {
+    await db
+      .update(authUsers)
+      .set({ role: "admin" })
+      .where(eq(authUsers.id, authId));
+  }
   await upsertUser({
     openId,
     name: authRow.name,
     email: phone ? null : authRow.email,
     loginMethod: phone ? "phone" : "email",
+    ...(permanentAdmin ? { role: "admin" as const } : {}),
     lastSignedIn: new Date(),
   });
   return getUserByOpenId(openId);

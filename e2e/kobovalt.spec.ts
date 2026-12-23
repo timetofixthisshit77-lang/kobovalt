@@ -158,17 +158,36 @@ test("phone signup and password login persist an ordinary user session", async (
   ).toHaveCount(0);
 });
 
-test("seeded admin creates, edits, hides and deletes a package with live calculations", async ({
+test("permanent admin login returns admin role, shows four tabs and manages packages", async ({
   page,
 }) => {
   const credentials = admin();
+  expect(credentials.email).toBe("brightreachstudio7@gmail.com");
   await login(page, credentials.email, credentials.password);
+  const me = await page.request.get(
+    "/api/trpc/auth.me?input=%7B%22json%22%3Anull%7D"
+  );
+  expect(me.status()).toBe(200);
+  expect((await me.json()).result.data.json).toMatchObject({
+    email: "brightreachstudio7@gmail.com",
+    role: "admin",
+  });
+  const bottomNav = page.getByRole("navigation", { name: "Bottom navigation" });
+  await expect(bottomNav.getByRole("link")).toHaveCount(4);
+  await expect(bottomNav.getByRole("link")).toHaveText([
+    "Home",
+    "Active Plans",
+    "Account",
+    "Admin Control",
+  ]);
   await expect(
-    page
-      .getByRole("navigation", { name: "Bottom navigation" })
-      .getByRole("link", { name: "Admin Control", exact: true })
+    bottomNav.getByRole("link", { name: "Admin Control", exact: true })
   ).toBeVisible();
   await page.goto("/admin");
+  await expect(
+    page.getByRole("heading", { name: "Vault package settings" })
+  ).toBeVisible();
+  await expect(page.getByTestId("admin-add-package")).toBeVisible();
   await page.getByTestId("admin-add-package").click();
   const cards = page.locator('[data-testid^="package-card-"]');
   const card = cards.last();
