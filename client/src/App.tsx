@@ -180,8 +180,8 @@ function KoboApp() {
           <div className="how-steps">
             <p>
               <strong>01 · Add funds in Account</strong>Tap Top Up to open
-              Mobile Money payment details. Verified payments credit your
-              funding balance automatically.
+              Mobile Money payment details. Your top-up balance is credited
+              after an administrator approves your deposit.
             </p>
             <p>
               <strong>02 · Choose your term</strong>Choose a short, medium, or
@@ -193,12 +193,6 @@ function KoboApp() {
               continuously. Funds remain locked for the full term and unlock
               automatically into your payout balance.
             </p>
-            <div className="info-note">
-              This application currently uses sandbox funds and illustrative
-              payouts. No real money is received or sent; returns are not
-              guaranteed. A production payment-provider integration is required
-              before collecting funds.
-            </div>
           </div>
         </DialogContent>
       </Dialog>

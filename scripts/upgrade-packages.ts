@@ -2,8 +2,8 @@ import "dotenv/config";
 import { bootstrapPackages, requireDb } from "../server/vault.service";
 
 // Explicitly run with: pnpm exec tsx scripts/upgrade-packages.ts
-// Upgrades existing sandbox/live package JSON only. Does not seed absent rows,
-// recipients, accounts, wallets, transactions, vaults, or production test data.
+// Upgrades existing package JSON only. Does not seed absent rows,
+// recipients, accounts, wallets, transactions, vaults, or other data.
 async function main() {
   const db = await requireDb();
   try {

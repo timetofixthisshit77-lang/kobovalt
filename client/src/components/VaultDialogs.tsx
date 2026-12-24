@@ -14,10 +14,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import type { Plan } from "@shared/vault";
+import { MIN_WITHDRAWAL, type Plan } from "@shared/vault";
 import type { KoboState } from "@/hooks/useKobo";
 import { trpc } from "@/lib/trpc";
-import { ugx } from "@/lib/demo";
+import { ugx } from "@/lib/format";
 import { toast } from "sonner";
 
 export function LockDialog({
@@ -153,8 +153,11 @@ export function MoneyDialog({
     retry: false,
   });
   const availableNetworks = details.data
-    ? (["mtn", "airtel"] as const).filter(n => details.data![n + "Number"].trim())
+    ? (["mtn", "airtel"] as const).filter(n => details.data![`${n}Number`].trim())
     : [];
+  // Payouts can go to either network; deposits only to configured numbers.
+  const networks =
+    kind === "topup" ? availableNetworks : (["mtn", "airtel"] as const);
   useEffect(() => {
     if (availableNetworks.length && !availableNetworks.includes(network)) setNetwork(availableNetworks[0]);
   }, [details.data?.mtnNumber, details.data?.airtelNumber, network]);
@@ -201,6 +204,8 @@ export function MoneyDialog({
           );
         }
       } else {
+        if (Number(amount) < MIN_WITHDRAWAL)
+          throw new Error(`Minimum withdrawal is ${ugx(MIN_WITHDRAWAL)}.`);
         const result = await requestWithdrawal.mutateAsync({
           network,
           amount: Number(amount),
@@ -298,7 +303,7 @@ export function MoneyDialog({
               disabled={busy}
               onChange={e => setNetwork(e.target.value as "mtn" | "airtel")}
             >
-              {availableNetworks.map(n => <option key={n} value={n}>{n === "mtn" ? "MTN Mobile Money" : "Airtel Money"}</option>)}
+              {networks.map(n => <option key={n} value={n}>{n === "mtn" ? "MTN Mobile Money" : "Airtel Money"}</option>)}
             </select>
           </label>
           <label className="field-label">
@@ -306,7 +311,7 @@ export function MoneyDialog({
             <input
               required
               type="number"
-              min="5000"
+              min={MIN_WITHDRAWAL}
               max="100000000"
               step="1"
               value={amount}
@@ -351,8 +356,8 @@ export function MoneyDialog({
           )}
           {kind === "withdrawal" && (
             <p className="fine-print left">
-              {ugx(k.data?.wallet.payoutBalance ?? 0)} available · minimum UGX
-              5,000. Requests are reviewed and paid manually; submission does
+              {ugx(k.data?.wallet.payoutBalance ?? 0)} available · minimum{" "}
+              {ugx(MIN_WITHDRAWAL)}. Requests are reviewed and paid manually; submission does
               not initiate a transfer.
             </p>
           )}

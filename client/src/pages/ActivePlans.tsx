@@ -3,9 +3,19 @@ import { Link } from "wouter";
 import { ArrowRight, Layers3, LockKeyhole, RefreshCw } from "lucide-react";
 import type { KoboState } from "@/hooks/useKobo";
 import VaultCard from "@/components/VaultCard";
-import { ugx } from "@/lib/demo";
+import { ugx } from "@/lib/format";
 export default function ActivePlans({ k }: { k: KoboState }) {
   const [filter, setFilter] = useState("all");
+  if (!k.loading && !k.user)
+    return (
+      <div className="empty-state">
+        <Layers3 size={30} />
+        <h3>Sign in to see your vaults.</h3>
+        <Link className="button primary" href="/account?auth=login">
+          Sign in <ArrowRight size={15} />
+        </Link>
+      </div>
+    );
   const vaults = k.data?.vaults ?? [];
   const active = vaults.filter(v => v.status === "active");
   const completed = vaults.filter(v => v.status === "completed");
@@ -48,9 +58,6 @@ export default function ActivePlans({ k }: { k: KoboState }) {
           </strong>
         </div>
       </div>
-      {k.isDemo && (
-        <p className="sample-note">Sample portfolio · Demo balances only</p>
-      )}
       {k.loadingAccount && (
         <div className="empty-state">Loading your vaults…</div>
       )}
@@ -114,8 +121,6 @@ export default function ActivePlans({ k }: { k: KoboState }) {
           Live accrual is an informational tracker, not an available balance.
           The full payout becomes available only when the term ends and the
           server settles your vault. Completed payouts cannot be reinvested.
-          {k.mode === "sandbox" &&
-            " All displayed returns are sandbox examples."}
         </p>
       </div>
     </>

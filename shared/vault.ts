@@ -1,5 +1,5 @@
 export const DAYS = [14, 28, 45, 60, 90, 120, 150, 180, 270, 365] as const;
-export type PaymentMode = "sandbox" | "live";
+export const MIN_WITHDRAWAL = 5000;
 export type PackageTier = "short" | "medium" | "long";
 export type Plan = {
   id: string; name: string; tagline: string; tier: PackageTier; days: number;
@@ -14,9 +14,9 @@ export type Transaction = {
   amount: number; createdAt: number; status: string;
 };
 export type Wallet = { fundingBalance: number; payoutBalance: number; totalLocked: number; totalUnlocked: number };
-export type CatalogResponse = { plans: Plan[]; mode: PaymentMode };
-export type AccountResponse = { wallet: Wallet; vaults: Vault[]; transactions: Transaction[]; mode: PaymentMode; serverTime: number };
-export type PaymentDetailsResponse = { accountName: string; phone: string; mode: PaymentMode };
+export type CatalogResponse = { plans: Plan[] };
+export type AccountResponse = { wallet: Wallet; vaults: Vault[]; transactions: Transaction[]; serverTime: number };
+export type PaymentDetailsResponse = { accountName: string; phone: string };
 export type AdminSettingsResponse = PaymentDetailsResponse & { plans: Plan[] };
 export type AdminOverviewResponse = { users: number; activeVaults: number; totalLocked: number; completedVaults: number };
 export type TopUpResponse = { status: "credited" | "pending"; reference: string };
@@ -26,7 +26,7 @@ export function tierForDays(days: number): PackageTier {
   return days <= 45 ? "short" : days <= 150 ? "medium" : "long";
 }
 
-// Full-term illustrative return, NOT APR. UI drafts are clamped safely; the
+// Full-term return, NOT APR. UI drafts are clamped safely; the
 // server rejects invalid values before calling this helper. Convert the rate to
 // integer basis points and round the final UGX payout once (not daily accrual).
 export function calculateInterestRate(amount: number, payout: number): number {

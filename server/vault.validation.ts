@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { calculateInterestRate } from "../shared/vault";
+import { calculateInterestRate, MIN_WITHDRAWAL } from "../shared/vault";
 
 export const MAX_MONEY = Number.MAX_SAFE_INTEGER;
 export const MAX_BALANCE = Number.MAX_SAFE_INTEGER;
@@ -28,11 +28,10 @@ export const planInput = z.object({
 export const settingsInput = z.object({
   plans: z.array(planInput).max(100).refine(plans => new Set(plans.map(plan => plan.id)).size === plans.length, "Package IDs must be unique"),
   accountName: z.string().trim().min(1).max(120),
-  phone: phoneInput,
+  // Blank until set; customers see the numbers from payment details instead.
+  phone: z.union([z.literal(""), phoneInput]),
 }).strict();
 export const lockInput = z.object({ packageId: packageIdInput, days: daysInput, expectedAmount: moneyInput, expectedPayout: moneyInput, requestId: requestIdInput }).strict();
-export const topUpInput = z.object({ amount: moneyInput, phone: phoneInput, requestId: requestIdInput }).strict();
-export const withdrawInput = topUpInput.extend({ amount: moneyInput.min(5000) }).strict();
 export type LockInput = z.infer<typeof lockInput>;
 export type SettingsInput = z.input<typeof settingsInput>;
 
@@ -45,6 +44,6 @@ export const paymentDetailsInput = z.object({
   instructions: z.string().trim().min(1).max(2000),
 }).strict();
 export const submitDepositInput = z.object({ network: networkInput, amount: moneyInput, phone: phoneInput, transactionId: z.string().trim().min(4).max(100).regex(/^[A-Za-z0-9_-]+$/) }).strict();
-export const requestWithdrawalInput = z.object({ network: networkInput, amount: moneyInput.min(5000), phone: phoneInput, registeredName: z.string().trim().min(1).max(120), requestId: requestIdInput }).strict();
+export const requestWithdrawalInput = z.object({ network: networkInput, amount: moneyInput.min(MIN_WITHDRAWAL, "Minimum withdrawal is UGX 5,000."), phone: phoneInput, registeredName: z.string().trim().min(1).max(120), requestId: requestIdInput }).strict();
 export const requestIdOnly = z.object({ id: z.string().uuid() }).strict();
 export const markPaidInput = z.object({ id: z.string().uuid(), payoutTransactionId: z.string().trim().min(4).max(100).regex(/^[A-Za-z0-9_-]+$/) }).strict();

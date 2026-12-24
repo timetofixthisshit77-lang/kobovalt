@@ -1,15 +1,11 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { loadDemo, type AccountData } from "@/lib/demo";
-import { DEFAULT_PLANS, type Plan } from "@shared/vault";
+import { DEFAULT_PLANS, type AccountResponse, type Plan } from "@shared/vault";
 import { toast } from "sonner";
 
 export function useKobo() {
   const auth = useAuth();
-  const [demoOverride, setDemoOverride] = useState(false);
-  const isDemo = !auth.user;
-  const [demo] = useState<AccountData>(loadDemo);
   const [now, setNow] = useState(Date.now());
   const utils = trpc.useUtils();
   const catalog = trpc.vault.catalog.useQuery(undefined, {
@@ -26,10 +22,12 @@ export function useKobo() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const data = isDemo ? demo : (account.data as AccountData | undefined);
+  const data = auth.user
+    ? (account.data as AccountResponse | undefined)
+    : undefined;
   const plans = (catalog.data?.plans ?? DEFAULT_PLANS).filter(p => p.enabled);
   const serverNow =
-    !isDemo && account.data
+    auth.user && account.data
       ? now + (account.data.serverTime - account.dataUpdatedAt)
       : now;
   async function refresh() {
@@ -104,13 +102,9 @@ export function useKobo() {
   }
   return {
     ...auth,
-    isDemo,
-    demoOverride,
-    setDemoOverride,
     now: serverNow,
     data,
     plans,
-    mode: catalog.data?.mode ?? "sandbox",
     lock,
     submitDeposit,
     requestWithdrawal,

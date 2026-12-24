@@ -3,10 +3,10 @@ import { calculateTracking, DAYS, DEFAULT_PLANS, type Vault } from "../shared/va
 import { paymentWebhook } from "./vault.webhook";
 import { MATURITY_INTERVAL_MS, startMaturityWorker } from "./vault.worker";
 
-const vault: Vault = { id: "sample", days: 28, name: "Sample Sandbox", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
+const vault: Vault = { id: "sample", days: 28, name: "Sample", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("shared vault tracking", () => {
-  it("has precisely the ten initial durations and full-term sandbox amounts/rates", () => {
+  it("has precisely the ten initial durations and full-term amounts/rates", () => {
     expect(DAYS).toEqual([14, 28, 45, 60, 90, 120, 150, 180, 270, 365]);
     expect(DEFAULT_PLANS.map(plan => plan.id)).toEqual(DAYS.map(days => `kobo-${days}`));
     expect(DEFAULT_PLANS.map(plan => plan.amount)).toEqual([10000, 25000, 40000, 50000, 75000, 100000, 150000, 250000, 350000, 500000]);
