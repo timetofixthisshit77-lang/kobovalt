@@ -10,8 +10,15 @@ import { serveStatic, setupVite } from "./vite";
 import { registerHealth } from "../vault.health";
 import { registerPaymentWebhook } from "../vault.webhook";
 import { startMaturityWorker } from "../vault.worker";
+import { migrate } from "drizzle-orm/mysql2/migrator";
+import { getDb } from "../db";
 
 async function startServer() {
+  // Apply tracked Drizzle migrations before accepting requests. This safely
+  // creates missing tables and applies pending schema changes on Railway.
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_URL is required for startup migrations");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const app = express();
   const server = createServer(app);
   registerPaymentWebhook(app);

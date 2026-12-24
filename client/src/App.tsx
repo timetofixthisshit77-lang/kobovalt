@@ -105,8 +105,8 @@ function KoboApp() {
           <div className="header-actions">
             <span className="mode-pill">
               <span className="live-dot" />
-              {k.isDemo
-                ? "Demo portfolio"
+              {!k.user
+                ? "KoboValt"
                 : k.mode === "sandbox"
                   ? "Sandbox mode"
                   : "Live account"}
@@ -152,9 +152,11 @@ function KoboApp() {
         <span>© {new Date().getFullYear()} KoboValt</span>
         <span>
           <ShieldCheck size={13} />
-          {k.mode === "sandbox"
-            ? "Sandbox environment · No real funds"
-            : "Server-verified term tracking"}
+          {!k.user
+            ? "Your savings journey starts here"
+            : k.mode === "sandbox"
+              ? "Sandbox environment · No real funds"
+              : "Server-verified term tracking"}
         </span>
         <button onClick={() => setHelp(true)}>
           How it works <ArrowUpRight size={12} />

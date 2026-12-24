@@ -21,10 +21,17 @@ const PREVIEW_HOSTS = [
   "3000-is3l1z6h78r893sac28a4-180d8e89.us5.manus.computer",
 ];
 function allowHosts() {
+  const configuredOrigins = [
+    "https://kobovalt-production.up.railway.app",
+    process.env.BETTER_AUTH_URL,
+    process.env.APP_URL,
+  ].filter((value): value is string => Boolean(value?.trim()));
   return [
     ...PREVIEW_HOSTS,
     "localhost:*",
     "127.0.0.1:*",
+    "*.up.railway.app",
+    ...configuredOrigins,
     ...(process.env.KOBO_AUTH_ALLOWED_HOSTS ?? "")
       .split(",")
       .map(s => s.trim())
@@ -197,9 +204,24 @@ function requestOriginAllowed(req: Request) {
       !["localhost", "127.0.0.1"].includes(url.hostname)
     )
       return false;
-    return allowHosts().some(x =>
-      x.endsWith(":*") ? host.startsWith(x.slice(0, -1)) : host === x
-    );
+    return allowHosts().some(x => {
+      if (x === "*.up.railway.app") {
+        return url.protocol === "https:" &&
+          url.hostname.endsWith(".up.railway.app") &&
+          url.hostname !== "up.railway.app";
+      }
+      if (x.includes("://")) {
+        try {
+          const trusted = new URL(x);
+          return trusted.origin === url.origin;
+        } catch {
+          return false;
+        }
+      }
+      return x.endsWith(":*")
+        ? host.startsWith(x.slice(0, -1))
+        : host === x;
+    });
   } catch {
     return false;
   }

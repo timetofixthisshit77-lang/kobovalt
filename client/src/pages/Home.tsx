@@ -23,6 +23,21 @@ export default function Home({ k }: { k: KoboState }) {
   const [filter, setFilter] = useState("all");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [, navigate] = useLocation();
+  if (!k.user) {
+    return (
+      <section className="home-hero auth-prompt">
+        <div>
+          <span className="section-kicker">WELCOME TO KOBOVALT</span>
+          <h1>Give your goals<br /><span>a place to grow.</span></h1>
+          <p>Sign in to view your account and manage your savings vaults, or create an account to get started.</p>
+          <div className="hero-actions">
+            <Link href="/account?auth=login" className="button primary">Sign in <ArrowRight size={15} /></Link>
+            <Link href="/account?auth=signup" className="button secondary">Create account <ArrowUpRight size={15} /></Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
   const visible = k.plans.filter(p => filter === "all" || p.tier === filter);
   const active = k.data?.vaults.filter(v => v.status === "active") ?? [];
   const days = [...new Set(k.plans.map(p => p.days))].sort((a, b) => a - b);
