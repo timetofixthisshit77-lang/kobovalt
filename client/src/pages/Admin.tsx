@@ -188,7 +188,7 @@ export default function Admin({ k }: { k: KoboState }) {
     setBaseline(payload);
     appliedSettingsAt.current = settings.dataUpdatedAt;
     setSaved(true);
-    toast.success("Platform settings saved.");
+    toast.success("Package saved!");
     try {
       await Promise.all([
         utils.vault.catalog.invalidate(),
