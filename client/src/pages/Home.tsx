@@ -96,9 +96,7 @@ export default function Home({ k }: { k: KoboState }) {
       <div className="demo-banner">
         <Sparkles size={14} />
         <span>
-          {k.mode === "sandbox"
-            ? "MTN MoMo & Airtel Money • Verified deposits • Daily yield tracking"
-            : "Mobile Money deposits and payouts are verified manually by admin."}
+          Verified Mobile Money settlement • Automated maturity unlocks
         </span>
         {!k.user && (
           <Link href="/account?auth=signup">
