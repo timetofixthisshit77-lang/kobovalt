@@ -254,9 +254,8 @@ export default function Home({ k }: { k: KoboState }) {
         <div className="catalog-note">
           <ShieldCheck size={13} />
           <span>
-            Funds stay locked until the stated maturity payout unlocks.{" "}
-            {k.mode === "sandbox" &&
-              "All rates and payouts are sandbox examples, not guaranteed returns."}
+            Funds remain locked until the stated maturity date, when principal
+            and payout unlock automatically.
           </span>
         </div>
       </section>

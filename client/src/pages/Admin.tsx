@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { calculatePayout, type Plan } from "@shared/vault";
+import { calculateInterestRate, type Plan } from "@shared/vault";
 import type { KoboState } from "@/hooks/useKobo";
 import PackageEditor, { getPackageErrors } from "@/components/PackageEditor";
 import AdminMoneyPanel from "@/components/AdminMoneyPanel";
@@ -27,10 +27,8 @@ type SettingsDraft = {
 
 function snapshotSettings(settings: SettingsDraft): SettingsDraft {
   return {
-    plans: settings.plans.map(plan => ({
-      ...plan,
-      payout: calculatePayout(plan.amount, plan.interestRate),
-    })),
+    // Keep the saved payout: rebuilding it from the rounded rate changes it.
+    plans: settings.plans.map(plan => ({ ...plan })),
     accountName: settings.accountName,
     phone: settings.phone,
   };
