@@ -40,11 +40,10 @@ export function getPackageErrors(plan: Plan): PackageErrors {
   if (
     !Number.isSafeInteger(plan.amount) ||
     plan.amount < 5000 ||
-    plan.amount > 100000000
   ) {
-    errors.amount = "Use whole UGX between 5,000 and 100,000,000.";
+    errors.amount = "Use whole UGX of at least 5,000.";
   }
-  if (!Number.isSafeInteger(plan.payout) || plan.payout < plan.amount || plan.payout > 1000000000000) {
+  if (!Number.isSafeInteger(plan.payout) || plan.payout < plan.amount) {
     errors.payout = "Enter a whole UGX maturity payout at least equal to the lock amount.";
   }
   if (typeof plan.enabled !== "boolean") {
@@ -227,7 +226,6 @@ export default function PackageEditor({
               inputMode="numeric"
               value={Number.isFinite(plan.amount) ? plan.amount : ""}
               min={5000}
-              max={100000000}
               step={1}
               required
               onChange={event =>
@@ -240,7 +238,7 @@ export default function PackageEditor({
           <label className="field-label" htmlFor={fieldId("payout")}>
             Total Maturity Payout (UGX)
             <input id={fieldId("payout")} data-testid={fieldId("payout")} type="number" inputMode="numeric"
-              value={Number.isFinite(plan.payout) ? plan.payout : ""} min={plan.amount} max={1000000000000} step={1} required
+              value={Number.isFinite(plan.payout) ? plan.payout : ""} min={plan.amount} step={1} required
               onChange={event => update("payout", numberValue(event.target.value))} {...validationProps("payout")} />
             {errorMessage("payout")}
           </label>
