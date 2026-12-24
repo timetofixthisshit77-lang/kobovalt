@@ -183,7 +183,38 @@ export async function readSettings(mode: PaymentMode = paymentMode(), connection
     mode,
   };
 }
-export async function saveSettings(input: SettingsInput): Promise<AdminSettingsResponse> {
+export async function saveSettings(input: unknown): Promise<AdminSettingsResponse> {
+  const parsed = settingsInput.safeParse(input);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ");
+    throw new TRPCError({ code: "BAD_REQUEST", message: details || "Invalid package settings" });
+  }
+  const mode = paymentMode();
+  const values = {
+    ...parsed.data,
+    plans: [...parsed.data.plans].map(plan => ({
+      ...plan,
+      amount: plan.amount,
+      payout: plan.payout,
+      interestRate: calculateInterestRate(plan.amount, plan.payout),
+    })).sort((a, b) => a.days - b.days || a.id.localeCompare(b.id)),
+    mode,
+  };
+  const db = await requireDb();
+  try {
+    await db.insert(vaultSettings).values(values).onDuplicateKeyUpdate({
+      set: { plans: values.plans, accountName: values.accountName, phone: values.phone },
+    });
+  } catch (error) {
+    console.error("[Vault] Package settings save failed", {
+      mode,
+      code: (error as { code?: string })?.code ?? "UNKNOWN",
+    });
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "MySQL could not save package settings. Please retry." });
+  }
+  return values;
+}
+
   const parsed = settingsInput.safeParse(input);
   if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid package settings" });
   const mode = paymentMode();
