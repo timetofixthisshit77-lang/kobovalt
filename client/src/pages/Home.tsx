@@ -223,18 +223,8 @@ export default function Home({ k }: { k: KoboState }) {
                 <strong>{ugx(p.amount)}</strong>
               </div>
               <div className="plan-interest">
-                <strong>{p.interestRate.toFixed(2)}% interest</strong>
+                <strong>+{p.interestRate.toFixed(2)}% Return</strong>
                 <span>FULL TERM · NOT APR</span>
-              </div>
-              <div className="plan-payout">
-                <span>Total maturity payout</span>
-                <strong>
-                  {ugx(p.payout)} <ArrowUpRight size={13} />
-                </strong>
-              </div>
-              <div className="plan-daily">
-                <Clock3 size={12} />
-                <span>{ugx(p.payout / p.days, 2)} / day accrual</span>
               </div>
               <button
                 className={`button ${p.days === 90 ? "primary" : "plan-button"}`}

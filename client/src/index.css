@@ -2328,3 +2328,10 @@ h2 {
 @media (prefers-reduced-motion: reduce) {
   .mode-pill .live-dot { animation: none; }
 }
+
+
+/* Percentage-first package cards */
+.plan-interest { margin: 15px 0 18px; padding: 11px 12px; background: #14231c; border: 1px solid #2a4938; border-radius: 7px; }
+.plan-interest strong { color: var(--emerald); font-family: Manrope, sans-serif; font-size: 19px; font-weight: 600; letter-spacing: -.3px; }
+.plan-interest span { font-size: 8px; letter-spacing: .7px; }
+@media (max-width: 600px) { .plan-interest { margin: 13px 0 16px; } .plan-interest strong { font-size: 18px; } }

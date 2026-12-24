@@ -1,6 +1,5 @@
-import { Calculator, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { calculatePayout, type Plan } from "@shared/vault";
-import { ugx } from "@/lib/demo";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -75,14 +74,7 @@ export default function PackageEditor({
 }) {
   const errors = getPackageErrors(plan);
   const fieldId = (field: string) => `package-${plan.id}-${field}`;
-  const calculatedPayout =
-    !errors.amount && !errors.interestRate
-      ? calculatePayout(plan.amount, plan.interestRate)
-      : null;
-  const dailyAccrual =
-    calculatedPayout !== null && !errors.days
-      ? calculatedPayout / plan.days
-      : null;
+
 
   function update(field: EditableField, value: string | number | boolean) {
     const next = { ...plan, [field]: value };
@@ -293,43 +285,6 @@ export default function PackageEditor({
         </p>
       </fieldset>
 
-      <div
-        className="package-editor-derived"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <label className="field-label" htmlFor={fieldId("payout")}>
-          Total Maturity Payout
-          <input
-            id={fieldId("payout")}
-            data-testid={fieldId("payout")}
-            className="emerald"
-            value={calculatedPayout === null ? "—" : ugx(calculatedPayout)}
-            readOnly
-          />
-        </label>
-        <label className="field-label" htmlFor={fieldId("daily-accrual")}>
-          Daily Accrual
-          <input
-            id={fieldId("daily-accrual")}
-            data-testid={fieldId("daily-accrual")}
-            value={
-              dailyAccrual === null
-                ? "—"
-                : `UGX ${dailyAccrual.toLocaleString("en-UG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day`
-            }
-            readOnly
-          />
-        </label>
-      </div>
-      <div className="info-note package-editor-note">
-        <Calculator size={15} />
-        <p>
-          Payout includes principal plus term interest, rounded to whole UGX.
-          Daily accrual is total payout ÷ days, for tracking only; fractional
-          UGX is not spendable.
-        </p>
-      </div>
       <p className="package-editor-meta" title={plan.id}>
         Package ID: {plan.id}
       </p>
