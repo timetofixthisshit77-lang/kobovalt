@@ -161,6 +161,7 @@ export function MoneyDialog({
   useEffect(() => {
     if (availableNetworks.length && !availableNetworks.includes(network)) setNetwork(availableNetworks[0]);
   }, [details.data?.mtnNumber, details.data?.airtelNumber, network]);
+  const payoutBalance = k.data?.wallet.payoutBalance ?? 0;
   const submitDeposit = trpc.vault.submitDeposit.useMutation();
   const requestWithdrawal = trpc.vault.requestWithdrawal.useMutation();
   const utils = trpc.useUtils();
@@ -261,6 +262,15 @@ export function MoneyDialog({
             void submit();
           }}
         >
+          {kind === "withdrawal" && (
+            <div className="payment-card">
+              <div className="payment-recipient">
+                <span>Withdrawable payout balance</span>
+                <strong style={{ fontSize: 26 }}>{ugx(payoutBalance)}</strong>
+              </div>
+              <p style={{ fontSize: 12 }}>Minimum withdrawal: {ugx(MIN_WITHDRAWAL)}</p>
+            </div>
+          )}
           {kind === "topup" && (
             <div className="payment-card">
               <div className="payment-heading">
@@ -356,9 +366,8 @@ export function MoneyDialog({
           )}
           {kind === "withdrawal" && (
             <p className="fine-print left">
-              {ugx(k.data?.wallet.payoutBalance ?? 0)} available · minimum{" "}
-              {ugx(MIN_WITHDRAWAL)}. Requests are reviewed and paid manually; submission does
-              not initiate a transfer.
+              Requests are reviewed and paid manually; submission does not
+              initiate a transfer.
             </p>
           )}
           {kind === "topup" && (
@@ -380,7 +389,9 @@ export function MoneyDialog({
             type="submit"
             className="button primary full"
             disabled={
-              busy || (kind === "topup" && (!details.data || details.isLoading || !availableNetworks.length))
+              busy ||
+              (kind === "topup" && (!details.data || details.isLoading || !availableNetworks.length)) ||
+              (kind === "withdrawal" && payoutBalance < MIN_WITHDRAWAL)
             }
           >
             {busy ? (

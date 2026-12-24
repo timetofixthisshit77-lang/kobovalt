@@ -114,7 +114,6 @@ export default function Account({ k }: { k: KoboState }) {
           <p>Only matured vault payouts. Yours to request.</p>
           <button
             className="button gold-button"
-            disabled={(wallet?.payoutBalance ?? 0) < MIN_WITHDRAWAL}
             onClick={() => setDialog("withdrawal")}
           >
             <ArrowUpRight size={16} /> Withdraw payout
