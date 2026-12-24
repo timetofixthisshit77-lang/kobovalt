@@ -215,14 +215,6 @@ export async function saveSettings(input: unknown): Promise<AdminSettingsRespons
   return values;
 }
 
-  const parsed = settingsInput.safeParse(input);
-  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid package settings" });
-  const mode = paymentMode();
-  const values = { ...parsed.data, plans: [...parsed.data.plans].sort((a, b) => a.days - b.days || a.id.localeCompare(b.id)), mode };
-  const db = await requireDb();
-  await db.insert(vaultSettings).values(values).onDuplicateKeyUpdate({ set: { plans: values.plans, accountName: values.accountName, phone: values.phone } });
-  return values;
-}
 export async function account(userId: number): Promise<AccountResponse> {
   const mode = paymentMode();
   return transaction(async tx => {
