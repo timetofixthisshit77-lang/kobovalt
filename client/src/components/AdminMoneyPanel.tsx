@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, LoaderCircle, Save, Smartphone, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { ugx } from "@/lib/demo";
+import { ugx } from "@/lib/format";
 import { toast } from "sonner";
 
 type Draft = {

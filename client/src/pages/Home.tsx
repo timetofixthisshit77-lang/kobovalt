@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { Plan } from "@shared/vault";
 import type { KoboState } from "@/hooks/useKobo";
-import { money, ugx } from "@/lib/demo";
+import { money, ugx } from "@/lib/format";
 import VaultCard from "@/components/VaultCard";
 import { LockDialog } from "@/components/VaultDialogs";
 
@@ -93,10 +93,10 @@ export default function Home({ k }: { k: KoboState }) {
           </div>
         </div>
       </section>
-      <div className="demo-banner">
+      <div className="trust-banner">
         <Sparkles size={14} />
         <span>
-          Verified Mobile Money settlement • Automated maturity unlocks
+          Reviewed Mobile Money requests • Automated maturity unlocks
         </span>
         {!k.user && (
           <Link href="/account?auth=signup">
@@ -127,7 +127,7 @@ export default function Home({ k }: { k: KoboState }) {
           </strong>
           <span className="stat-caption">
             <span className="live-dot" />
-            {active.length} active vaults{k.isDemo ? " · sample" : ""}
+            {active.length} active vaults
           </span>
         </article>
         <article>

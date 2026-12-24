@@ -36,7 +36,7 @@ describe("required displayed lock terms", () => {
 
 describe("editable package validation", () => {
   const sample = DEFAULT_PLANS[1]!;
-  const settings = { plans: DEFAULT_PLANS, accountName: "Sandbox", phone: "+256700000000" };
+  const settings = { plans: DEFAULT_PLANS, accountName: "Recipient", phone: "+256700000000" };
   it.each([1, 14, 27, 28, 45, 366, 3650])("accepts any integer duration from 1 through 3650: %s", days => {
     expect(daysInput.parse(days)).toBe(days);
     expect(planInput.parse({ ...sample, days }).days).toBe(days);

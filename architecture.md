@@ -8,13 +8,13 @@ Use a luxury Obsidian & Gold fintech system: #09090B/#0E0F12 canvas, #141519 mat
 
 ## Domain
 
-Packages have stable IDs independent of duration, editable name/tagline/tier/days/amount/full-term interest rate/enabled fields. The server canonically calculates whole-UGX payout and accepts a variable package array; catalog only publishes enabled packages. Lock confirmations send package ID and reviewed duration/amount/payout; server compares fresh settings before debit, and idempotent retries return original snapshots. Package deletion does not delete a user's vault. Existing transactional locks, ledger keys, balance caps and mode segregation remain in force.
+Packages have stable IDs independent of duration, editable name/tagline/tier/days/amount/full-term interest rate/enabled fields. The server canonically calculates whole-UGX payout and accepts a variable package array; catalog only publishes enabled packages. Lock confirmations send package ID and reviewed duration/amount/payout; server compares fresh settings before debit, and idempotent retries return original snapshots. Package deletion does not delete a user's vault. Existing transactional locks, ledger keys, balance caps remain in force.
 
-Funds are separated into top-up and matured payout balances. Payouts are non-reinvestable. Native periodic/restart/on-access reconciliation settles once, defers payouts that exceed available balance headroom, and isolates owner failures. Client accrual cannot grant spendable funds.
+Funds are separated into top-up and matured payout balances. Vaults are funded from the top-up balance only. Payouts are non-reinvestable. Native periodic/restart/on-access reconciliation settles once, defers payouts that exceed available balance headroom, and isolates owner failures. Client accrual cannot grant spendable funds.
 
 ## Payment boundaries
 
-Mobile Money payment details are fetched only in Account → Top Up; recipient numbers include one-tap copy controls. Users transfer directly to admin-configured MTN/Airtel numbers and submit transaction IDs. Deposits and withdrawals remain pending until manually reviewed and recorded by an admin; no external gateway/API is used. Logged-out demo portfolios are illustrative only; activating a plan always requires login.
+Mobile Money payment details are fetched only in Account → Top Up; recipient numbers include one-tap copy controls. Users transfer directly to admin-configured MTN/Airtel numbers and submit transaction IDs. Deposits and withdrawals remain pending until manually reviewed and recorded by an admin; no external gateway/API is used. Activating a plan always requires login.
 
 ## Persistence, tests, and delivery
 

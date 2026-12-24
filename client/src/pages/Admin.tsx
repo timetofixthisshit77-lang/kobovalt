@@ -17,7 +17,7 @@ import type { KoboState } from "@/hooks/useKobo";
 import PackageEditor, { getPackageErrors } from "@/components/PackageEditor";
 import AdminMoneyPanel from "@/components/AdminMoneyPanel";
 import { toast } from "sonner";
-import { ugx } from "@/lib/demo";
+import { ugx } from "@/lib/format";
 
 type SettingsDraft = {
   plans: Plan[];
@@ -68,7 +68,7 @@ function validateSettings(draft: SettingsDraft | null): string[] {
     messages.push("Enter a Mobile Money account name of 1–120 characters.");
   }
   const phone = draft.phone.trim();
-  if (phone.length < 7 || phone.length > 32 || !/^\+?[0-9 ()-]+$/.test(phone)) {
+  if (phone && (phone.length < 7 || phone.length > 32 || !/^\+?[0-9 ()-]+$/.test(phone))) {
     messages.push(
       "Enter a valid Mobile Money phone number, for example +256700123456."
     );

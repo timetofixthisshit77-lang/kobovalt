@@ -1,7 +1,6 @@
 import type { Express } from "express";
 import { sql } from "drizzle-orm";
 import { authAccounts, authRuntimeSecrets, authSessions, authUserPhones, authUsers, authVerifications, vaultLedger, vaultMoneyRequests, vaultPaymentDetails, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
-import { paymentMode } from "./vault.mode";
 import { requireDb } from "./vault.service";
 
 export const REQUIRED_VAULT_MIGRATION = "206091c6e44b85e9a4e089aba0f21da2a71ceab0b50152156bac7c373fadf390";

@@ -37,7 +37,6 @@ export default function AccountAuth({ k }: { k: KoboState }) {
           password,
         });
       else await k.login({ identifier: identifier.trim(), password });
-      k.setDemoOverride(false);
       setPassword("");
       setConfirm("");
       window.history.replaceState(null, "", "/account");

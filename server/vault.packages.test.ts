@@ -6,6 +6,7 @@ import { calculatePayout, calculateTracking, DEFAULT_PLANS, MAX_PACKAGE_AMOUNT, 
 import type { TrpcContext } from "./_core/context";
 import { appRouter } from "./routers";
 import { bootstrapPackages, normalizePackages, requireDb } from "./vault.service";
+import { recordMode } from "./vault.mode";
 
 const custom: Plan = { id: "custom-same-28", name: "Custom Saver", tagline: "A separate same-duration package", tier: "medium", days: 28, amount: 10001, interestRate: 5.25, payout: 10526, enabled: true };
 const reviewed = (plan: Plan, requestId = randomUUID()) => ({ packageId: plan.id, days: plan.days, expectedAmount: plan.amount, expectedPayout: plan.payout, requestId });
@@ -33,8 +34,8 @@ describe("package payout math and legacy read compatibility", () => {
   });
   it("normalizes legacy fields with stable IDs and preserves configured names, amounts and quotes", () => {
     expect(normalizePackages(legacy)).toEqual([
-      { ...legacy[0], id: "kobo-28", tagline: "28-day sandbox package", tier: "short", interestRate: 8 },
-      { ...legacy[1], id: "kobo-45", tagline: "45-day sandbox package", tier: "short", interestRate: 10 },
+      { ...legacy[0], id: "kobo-28", tagline: "28-day savings vault", tier: "short", interestRate: 8 },
+      { ...legacy[1], id: "kobo-45", tagline: "45-day savings vault", tier: "short", interestRate: 10 },
     ]);
     expect(normalizePackages(legacy).map(plan => plan.days)).toEqual([28, 45]);
     expect(normalizePackages(legacy)).toEqual(normalizePackages(legacy));
@@ -58,7 +59,7 @@ describe.skipIf(!isolated)("package administration with isolated real database",
   const caller = () => appRouter.createCaller(context(user)).vault;
   const admin = () => appRouter.createCaller(context({ ...user, role: "admin" })).vault;
   const guest = () => appRouter.createCaller(context(null)).vault;
-  const save = (plans: Plan[]) => admin().saveSettings({ plans, accountName: "Editable Sandbox Recipient", phone: "+256700000007" });
+  const save = (plans: Plan[]) => admin().saveSettings({ plans, accountName: "Editable Recipient", phone: "+256700000007" });
   const fund = async (amount = 100000) => {
     const request = await caller().submitDeposit({ network: "mtn", amount, phone: "+256700000000", transactionId: randomUUID() });
     await admin().approveDeposit({ id: request.id });
@@ -69,7 +70,6 @@ describe.skipIf(!isolated)("package administration with isolated real database",
     db = await requireDb();
   });
   beforeEach(async () => {
-    vi.stubEnv("KOBO_PAYMENT_MODE", "sandbox");
     await db.delete(vaultSettings);
     const openId = `isolated-package-${randomUUID()}`;
     await db.insert(users).values({ openId, name: "Package user", role: "user", teamRole: "admin" });
@@ -87,9 +87,9 @@ describe.skipIf(!isolated)("package administration with isolated real database",
     expect(saved.plans).toHaveLength(11);
     expect(saved.plans.filter(plan => plan.days === 28)).toHaveLength(2);
     expect(saved.plans.find(plan => plan.id === custom.id)).toEqual(custom);
-    const [row] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, "sandbox"));
+    const [row] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, recordMode));
     expect(row!.plans.find(plan => plan.id === custom.id)).toEqual(custom);
-    expect((await admin().adminSettings())).toMatchObject({ accountName: "Editable Sandbox Recipient", phone: "+256700000007", mode: "sandbox" });
+    expect((await admin().adminSettings())).toMatchObject({ accountName: "Editable Recipient", phone: "+256700000007" });
     await fund();
     const vault = await caller().lock(reviewed(custom));
     expect(vault).toMatchObject({ packageId: custom.id, days: 28, name: custom.name, amount: 10001, payout: 10526 });
@@ -100,7 +100,7 @@ describe.skipIf(!isolated)("package administration with isolated real database",
   });
   it("persists every edited field including ID and recomputes payout and daily value immediately", async () => {
     await save([custom]);
-    const edited = { ...custom, id: "renamed-package", name: "Renamed Saver", tagline: "Edited full-term sandbox quote", tier: "long" as const, days: 43, amount: 20003, interestRate: 12.34, payout: -100, enabled: true };
+    const edited = { ...custom, id: "renamed-package", name: "Renamed Saver", tagline: "Edited full-term quote", tier: "long" as const, days: 43, amount: 20003, interestRate: 12.34, payout: -100, enabled: true };
     const result = await save([edited]);
     const canonical = { ...edited, payout: calculatePayout(20003, 12.34) };
     expect(result.plans).toEqual([canonical]);
@@ -195,7 +195,7 @@ describe.skipIf(!isolated)("package administration with isolated real database",
   });
   it("keeps historical nullable package snapshots readable with their original quote", async () => {
     const now = Date.now();
-    const snapshot = { id: randomUUID(), userId: user.id, packageId: null, mode: "sandbox" as const, name: "Original historical name", days: 28, amount: 25000, payout: 27000, startTime: now, unlockTime: now + 28 * 86_400_000, status: "active" as const };
+    const snapshot = { id: randomUUID(), userId: user.id, packageId: null, mode: recordMode, name: "Original historical name", days: 28, amount: 25000, payout: 27000, startTime: now, unlockTime: now + 28 * 86_400_000, status: "active" as const };
     await db.insert(vaults).values(snapshot);
     await save([]);
     expect((await caller().account()).vaults).toEqual([{ id: snapshot.id, packageId: null, name: snapshot.name, days: 28, amount: 25000, payout: 27000, startTime: snapshot.startTime, unlockTime: snapshot.unlockTime, status: "active" }]);
@@ -213,43 +213,23 @@ describe.skipIf(!isolated)("package administration with isolated real database",
     await save([highReturn]);
     expect((await admin().adminSettings()).plans).toEqual([highReturn]);
   });
-  it("reads legacy settings without writes, upgrades existing modes once, preserves recipients and edits", async () => {
+  it("reads legacy settings without writes, upgrades once, preserves the recipient and edits", async () => {
     expect(await bootstrapPackages()).toEqual({ upgradedModes: [] });
     await db.insert(vaultSettings).values([
-      { mode: "sandbox", accountName: "Saved sandbox recipient", phone: "+256700000011", plans: legacy as unknown as Plan[] },
-      { mode: "live", accountName: "Saved live recipient", phone: "+256700000012", plans: legacy as unknown as Plan[] },
+      { mode: recordMode, accountName: "Saved recipient", phone: "+256700000011", plans: legacy as unknown as Plan[] },
     ]);
     expect((await admin().adminSettings()).plans).toEqual(normalizePackages(legacy));
-    const [unmodified] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, "sandbox"));
+    const [unmodified] = await db.select().from(vaultSettings).where(eq(vaultSettings.mode, recordMode));
     expect(unmodified!.plans).toEqual(legacy);
-    expect(await bootstrapPackages()).toEqual({ upgradedModes: ["sandbox", "live"] });
-    for (const mode of ["sandbox", "live"] as const) {
-      vi.stubEnv("KOBO_PAYMENT_MODE", mode);
-      const settings = await admin().adminSettings();
-      expect(settings.plans.map(plan => plan.days)).toEqual([14, 28, 45, 150]);
-      expect(settings.plans.find(plan => plan.id === "kobo-28")).toMatchObject({ name: "Edited legacy name", amount: 25000, payout: 27000, interestRate: 8 });
-      expect(settings.plans.filter(plan => [14, 150].includes(plan.days)).every(plan => plan.enabled === (mode === "sandbox"))).toBe(true);
-      expect(settings.accountName).toBe(`Saved ${mode} recipient`);
-      expect(settings.phone).toBe(mode === "sandbox" ? "+256700000011" : "+256700000012");
-    }
+    expect(await bootstrapPackages()).toEqual({ upgradedModes: [recordMode] });
+    const settings = await admin().adminSettings();
+    expect(settings.plans.map(plan => plan.days)).toEqual([14, 28, 45, 150]);
+    expect(settings.plans.find(plan => plan.id === "kobo-28")).toMatchObject({ name: "Edited legacy name", amount: 25000, payout: 27000, interestRate: 8 });
+    expect(settings).toMatchObject({ accountName: "Saved recipient", phone: "+256700000011" });
     expect(await db.select().from(vaultWallets).where(eq(vaultWallets.userId, user.id))).toEqual([]);
     expect(await bootstrapPackages()).toEqual({ upgradedModes: [] });
-    vi.stubEnv("KOBO_PAYMENT_MODE", "sandbox");
-    const settings = await admin().adminSettings();
     await save(settings.plans.filter(plan => ![14, 150].includes(plan.days)));
     expect(await bootstrapPackages()).toEqual({ upgradedModes: [] });
     expect((await admin().adminSettings()).plans.map(plan => plan.days)).toEqual([28, 45]);
-  });
-  it("keeps configured package arrays and funding isolated between sandbox and live modes", async () => {
-    await save([custom]);
-    await fund();
-    vi.stubEnv("KOBO_PAYMENT_MODE", "live");
-    expect((await guest().catalog()).plans).toEqual([]);
-    await save([{ ...custom, id: "live-custom", enabled: false }]);
-    expect((await admin().adminSettings()).plans).toEqual([{ ...custom, id: "live-custom", enabled: false }]);
-    expect((await caller().account()).wallet.fundingBalance).toBe(0);
-    vi.stubEnv("KOBO_PAYMENT_MODE", "sandbox");
-    expect((await guest().catalog()).plans).toEqual([custom]);
-    expect((await caller().account()).wallet.fundingBalance).toBe(100000);
   });
 });

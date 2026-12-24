@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check, LockKeyhole } from "lucide-react";
 import type { Vault } from "@shared/vault";
 import { calculateTracking } from "@shared/vault";
-import { money, ugx } from "@/lib/demo";
+import { money, ugx } from "@/lib/format";
 
 export function Countdown({ ms }: { ms: number }) {
   const total = Math.max(0, Math.ceil(ms / 1000));

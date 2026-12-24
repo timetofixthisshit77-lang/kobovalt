@@ -3,7 +3,7 @@ import { lockInput, settingsInput, paymentDetailsInput, submitDepositInput, requ
 import { account, adminOverview, readSettings, saveSettings, lock, paymentDetails, savePaymentDetails, submitDeposit, requestWithdrawal, adminMoneyRequests, approveDeposit, rejectDeposit, markWithdrawalPaid, rejectWithdrawal } from "./vault.service";
 
 export const vaultRouter = router({
-  catalog: publicProcedure.query(async () => { const { plans, mode } = await readSettings(); return { plans: plans.filter(plan => plan.enabled), mode }; }),
+  catalog: publicProcedure.query(async () => { const { plans } = await readSettings(); return { plans: plans.filter(plan => plan.enabled) }; }),
   account: protectedProcedure.query(({ ctx }) => account(ctx.user.id)),
   lock: protectedProcedure.input(lockInput).mutation(({ ctx, input }) => lock(ctx.user.id, input)),
   paymentDetails: protectedProcedure.query(() => paymentDetails()),

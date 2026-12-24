@@ -10,8 +10,9 @@ import {
   Smartphone,
   Wallet,
 } from "lucide-react";
+import { MIN_WITHDRAWAL } from "@shared/vault";
 import type { KoboState } from "@/hooks/useKobo";
-import { ugx } from "@/lib/demo";
+import { ugx } from "@/lib/format";
 import { MoneyDialog } from "@/components/VaultDialogs";
 import { startLogin } from "@/const";
 import AccountAuth from "@/components/AccountAuth";
@@ -113,7 +114,7 @@ export default function Account({ k }: { k: KoboState }) {
           <p>Only matured vault payouts. Yours to request.</p>
           <button
             className="button gold-button"
-            disabled={(wallet?.payoutBalance ?? 0) < 5000}
+            disabled={(wallet?.payoutBalance ?? 0) < MIN_WITHDRAWAL}
             onClick={() => setDialog("withdrawal")}
           >
             <ArrowUpRight size={16} /> Withdraw payout
@@ -197,7 +198,7 @@ export default function Account({ k }: { k: KoboState }) {
           Deposit requests remain pending until reviewed and approved by an
           administrator; submitting does not credit your balance. Withdrawal
           requests await manual review and payout; no transfer occurs on
-          submission. Minimum withdrawal: UGX 5,000.
+          submission. Minimum withdrawal: {ugx(MIN_WITHDRAWAL)}.
         </p>
       </div>
       <MoneyDialog kind={dialog} k={k} close={() => setDialog(null)} />

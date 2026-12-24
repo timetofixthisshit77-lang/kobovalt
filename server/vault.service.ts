@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { users, vaultLedger, vaultMoneyRequests, vaultPaymentDetails, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
-import { calculateInterestRate, DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type Transaction, type Vault } from "../shared/vault";
+import { calculateInterestRate, DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type Plan, type Transaction, type Vault } from "../shared/vault";
 import { getDb } from "./db";
-import { paymentMode } from "./vault.mode";
+import { recordMode, type RecordMode } from "./vault.mode";
 import { lockInput, MAX_BALANCE, MAX_MONEY, paymentDetailsInput, planInput, requestWithdrawalInput, settingsInput, submitDepositInput, type LockInput, type SettingsInput } from "./vault.validation";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
@@ -13,7 +13,7 @@ type VaultRow = typeof vaults.$inferSelect;
 type LedgerRow = typeof vaultLedger.$inferSelect;
 const DAY_MS = 86_400_000;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-const keyFor = (userId: number, mode: PaymentMode, type: string, requestId: string) => `${mode}:${userId}:${type}:${hash(requestId)}`;
+const keyFor = (userId: number, mode: RecordMode, type: string, requestId: string) => `${mode}:${userId}:${type}:${hash(requestId)}`;
 const conflict = () => new TRPCError({ code: "CONFLICT", message: "This requestId was already used for a different request" });
 function affected(result: unknown): number {
   const header = Array.isArray(result) ? result[0] : result;
@@ -44,8 +44,8 @@ async function transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
     }
   }
 }
-const owner = (userId: number, mode: PaymentMode) => and(eq(vaultWallets.userId, userId), eq(vaultWallets.mode, mode));
-async function lockedWallet(tx: Tx, userId: number, mode: PaymentMode) {
+const owner = (userId: number, mode: RecordMode) => and(eq(vaultWallets.userId, userId), eq(vaultWallets.mode, mode));
+async function lockedWallet(tx: Tx, userId: number, mode: RecordMode) {
   await tx.insert(vaultWallets).values({ userId, mode }).onDuplicateKeyUpdate({ set: { userId: sql`${vaultWallets.userId}` } });
   const [wallet] = await tx.select().from(vaultWallets).where(owner(userId, mode)).for("update");
   if (!wallet) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Wallet missing" });
@@ -64,18 +64,18 @@ async function previous(tx: Tx, ledgerKey: string, requestHash: string) {
   if (entry && entry.requestHash !== requestHash) throw conflict();
   return entry;
 }
-async function credit(tx: Tx, userId: number, mode: PaymentMode, field: "fundingBalance" | "payoutBalance", amount: number) {
+async function credit(tx: Tx, userId: number, mode: RecordMode, field: "fundingBalance" | "payoutBalance", amount: number) {
   const column = vaultWallets[field];
   const result = await tx.update(vaultWallets).set({ [field]: sql`${column} + ${amount}` }).where(and(owner(userId, mode), lte(column, MAX_BALANCE - amount)));
   if (affected(result) !== 1) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Wallet balance limit exceeded" });
 }
-async function debit(tx: Tx, userId: number, mode: PaymentMode, field: "fundingBalance" | "payoutBalance", amount: number) {
+async function debit(tx: Tx, userId: number, mode: RecordMode, field: "fundingBalance" | "payoutBalance", amount: number) {
   const column = vaultWallets[field];
   const result = await tx.update(vaultWallets).set({ [field]: sql`${column} - ${amount}` }).where(and(owner(userId, mode), gte(column, amount)));
   if (affected(result) !== 1) throw new TRPCError({ code: "BAD_REQUEST", message: field === "fundingBalance" ? "Insufficient funding balance. Payouts cannot be reinvested." : "Insufficient payout balance. Active vaults cannot be accessed early." });
 }
 // Called only AFTER locking the same wallet row used by all spending paths.
-async function matureLocked(tx: Tx, userId: number, mode: PaymentMode, now: number) {
+async function matureLocked(tx: Tx, userId: number, mode: RecordMode, now: number) {
   const [wallet] = await tx.select().from(vaultWallets).where(owner(userId, mode)).for("update");
   if (!wallet) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Wallet missing" });
   let headroom = MAX_BALANCE - wallet.payoutBalance;
@@ -91,7 +91,7 @@ async function matureLocked(tx: Tx, userId: number, mode: PaymentMode, now: numb
     // Unique ledger key + status guard + wallet lock + atomic transaction: exactly once.
     await tx.insert(vaultLedger).values({
       id: hash(ledgerKey), ledgerKey, userId, mode, type: "maturity", amount: vault.payout,
-      currency: "UGX", createdAt: vault.unlockTime, status: mode === "sandbox" ? "sandbox_credited" : "credited",
+      currency: "UGX", createdAt: vault.unlockTime, status: "credited",
       reference: `maturity-${vault.id}`, requestHash: hash(vault.id), vaultId: vault.id,
     });
     await credit(tx, userId, mode, "payoutBalance", vault.payout);
@@ -130,7 +130,7 @@ export function normalizePackages(values: unknown): Plan[] {
       : raw.interestRate;
     const parsed = planInput.safeParse({
       id, name: raw.name ?? defaultPlan?.name ?? `${days}-day package`,
-      tagline: raw.tagline ?? `${days}-day sandbox package`, tier: raw.tier ?? tierForDays(days),
+      tagline: raw.tagline ?? `${days}-day savings vault`, tier: raw.tier ?? tierForDays(days),
       days, amount, payout, interestRate, enabled: raw.enabled,
     });
     if (!parsed.success || ids.has(id)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
@@ -143,20 +143,20 @@ export function normalizePackages(values: unknown): Plan[] {
   }).sort((a, b) => a.days - b.days || a.id.localeCompare(b.id));
 }
 
-// Explicit, finite migration for EXISTING settings only, in both payment modes.
+// Explicit, finite migration for EXISTING settings only.
 // No wallet, vault, ledger, recipient or absent settings row is created/modified.
 // A modern array (including []) is never extended after the first legacy upgrade.
-export async function bootstrapPackages(): Promise<{ upgradedModes: PaymentMode[] }> {
+export async function bootstrapPackages(): Promise<{ upgradedModes: RecordMode[] }> {
   return transaction(async tx => {
-    const upgradedModes: PaymentMode[] = [];
-    for (const mode of ["sandbox", "live"] as const) {
+    const upgradedModes: RecordMode[] = [];
+    for (const mode of vaultSettings.mode.enumValues) {
       const [saved] = await tx.select().from(vaultSettings).where(eq(vaultSettings.mode, mode)).limit(1).for("update");
       if (!saved || !saved.plans.some(isLegacyPackage)) continue;
       const normalized = normalizePackages(saved.plans);
       for (const days of [14, 150]) {
         if (!normalized.some(plan => plan.days === days)) {
           const plan = DEFAULT_PLANS.find(plan => plan.days === days)!;
-          if (!normalized.some(existing => existing.id === plan.id)) normalized.push({ ...plan, enabled: mode === "sandbox" });
+          if (!normalized.some(existing => existing.id === plan.id)) normalized.push({ ...plan, enabled: mode === recordMode });
         }
       }
       // Fresh settings always use exact canonical amount/rate math. For legacy
@@ -169,19 +169,14 @@ export async function bootstrapPackages(): Promise<{ upgradedModes: PaymentMode[
   });
 }
 
-export async function readSettings(mode: PaymentMode = paymentMode(), connection?: Tx | Db): Promise<AdminSettingsResponse> {
+export async function readSettings(connection?: Tx | Db): Promise<AdminSettingsResponse> {
   const db = connection ?? await requireDb();
-  const query = db.select().from(vaultSettings).where(eq(vaultSettings.mode, mode)).limit(1);
+  const query = db.select().from(vaultSettings).where(eq(vaultSettings.mode, recordMode)).limit(1);
   // Locks fresh settings against concurrent admin edits. This is a current read
   // even if a wallet lock established an earlier repeatable-read snapshot.
   const [saved] = await (connection ? query.for("update") : query);
-  if (saved) return { plans: normalizePackages(saved.plans), accountName: saved.accountName, phone: saved.phone, mode };
-  return {
-    plans: DEFAULT_PLANS.map(plan => ({ ...plan, enabled: mode === "sandbox" && plan.enabled })),
-    accountName: mode === "sandbox" ? "KoboValt Sandbox" : "Live payments unavailable",
-    phone: mode === "sandbox" ? "+256 700 000 000" : "",
-    mode,
-  };
+  if (saved) return { plans: normalizePackages(saved.plans), accountName: saved.accountName, phone: saved.phone };
+  return { plans: DEFAULT_PLANS, accountName: "KoboValt", phone: "" };
 }
 export async function saveSettings(input: unknown): Promise<AdminSettingsResponse> {
   const parsed = settingsInput.safeParse(input);
@@ -189,7 +184,7 @@ export async function saveSettings(input: unknown): Promise<AdminSettingsRespons
     const details = parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ");
     throw new TRPCError({ code: "BAD_REQUEST", message: details || "Invalid package settings" });
   }
-  const mode = paymentMode();
+  const mode = recordMode;
   const values = {
     ...parsed.data,
     plans: [...parsed.data.plans].map(plan => ({
@@ -212,11 +207,11 @@ export async function saveSettings(input: unknown): Promise<AdminSettingsRespons
     });
     throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "MySQL could not save package settings. Please retry." });
   }
-  return values;
+  return { plans: values.plans, accountName: values.accountName, phone: values.phone };
 }
 
 export async function account(userId: number): Promise<AccountResponse> {
-  const mode = paymentMode();
+  const mode = recordMode;
   return transaction(async tx => {
     await lockedWallet(tx, userId, mode);
     const serverTime = Date.now();
@@ -240,14 +235,14 @@ export async function account(userId: number): Promise<AccountResponse> {
     const totalLocked = rows.filter(vault => vault.status === "active").reduce((sum, vault) => sum + vault.amount, 0);
     const totalUnlocked = rows.filter(vault => vault.status === "completed").reduce((sum, vault) => sum + vault.payout, 0);
     if (![totalLocked, totalUnlocked].every(Number.isSafeInteger)) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Account totals exceed safe integer range" });
-    return { wallet: { fundingBalance: wallet!.fundingBalance, payoutBalance: wallet!.payoutBalance, totalLocked, totalUnlocked }, vaults: rows.map(toVault), transactions, mode, serverTime };
+    return { wallet: { fundingBalance: wallet!.fundingBalance, payoutBalance: wallet!.payoutBalance, totalLocked, totalUnlocked }, vaults: rows.map(toVault), transactions, serverTime };
   });
 }
 export async function lock(userId: number, input: LockInput): Promise<Vault> {
   const parsed = lockInput.safeParse(input);
   if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid lock terms" });
   input = parsed.data;
-  const mode = paymentMode();
+  const mode = recordMode;
   return transaction(async tx => {
     await lockedWallet(tx, userId, mode);
     const now = Date.now();
@@ -260,7 +255,7 @@ export async function lock(userId: number, input: LockInput): Promise<Vault> {
       return toVault(vault);
     }
     await matureLocked(tx, userId, mode, now);
-    const settings = await readSettings(mode, tx);
+    const settings = await readSettings(tx);
     const plan = settings.plans.find(plan => plan.id === input.packageId && plan.enabled);
     if (!plan) throw new TRPCError({ code: "BAD_REQUEST", message: "This plan is unavailable" });
     if (plan.days !== input.days || plan.amount !== input.expectedAmount || plan.payout !== input.expectedPayout) {
@@ -269,7 +264,7 @@ export async function lock(userId: number, input: LockInput): Promise<Vault> {
     await debit(tx, userId, mode, "fundingBalance", plan.amount);
     const vault = { id: randomUUID(), packageId: plan.id, userId, mode, days: plan.days, name: plan.name, amount: plan.amount, payout: plan.payout, startTime: now, unlockTime: now + plan.days * DAY_MS, status: "active" as const };
     await tx.insert(vaults).values(vault);
-    await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "lock", amount: plan.amount, currency: "UGX", createdAt: now, status: mode === "sandbox" ? "sandbox_locked" : "locked", reference: `lock-${vault.id}`, requestHash, vaultId: vault.id });
+    await tx.insert(vaultLedger).values({ id: hash(ledgerKey), ledgerKey, userId, mode, type: "lock", amount: plan.amount, currency: "UGX", createdAt: now, status: "locked", reference: `lock-${vault.id}`, requestHash, vaultId: vault.id });
     return toVault({ ...vault, completedAt: null });
   });
 }
@@ -297,7 +292,7 @@ export async function reconcileMaturedVaults(): Promise<number> {
 export async function adminOverview(): Promise<AdminOverviewResponse> {
   await reconcileMaturedVaults();
   const db = await requireDb();
-  const mode = paymentMode();
+  const mode = recordMode;
   const [userCount] = await db.select({ value: sql<number>`count(*)` }).from(users);
   const [totals] = await db.select({
     activeVaults: sql<number>`coalesce(sum(case when ${vaults.status} = 'active' then 1 else 0 end), 0)`,
@@ -339,7 +334,7 @@ export async function submitDeposit(userId: number, input: unknown) {
   const db = await requireDb();
   try {
     await db.insert(vaultMoneyRequests).values({
-      id, userId, type: "deposit", mode: paymentMode(), ...parsed.data,
+      id, userId, type: "deposit", mode: recordMode, ...parsed.data,
       requestId: parsed.data.transactionId, status: "pending",
     });
   } catch (error) {
@@ -357,7 +352,7 @@ export async function submitDeposit(userId: number, input: unknown) {
 export async function requestWithdrawal(userId: number, input: unknown) {
   const parsed = requestWithdrawalInput.safeParse(input);
   if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid withdrawal request" });
-  const mode = paymentMode();
+  const mode = recordMode;
   const id = randomUUID();
   return transaction(async tx => {
     await lockedWallet(tx, userId, mode);
