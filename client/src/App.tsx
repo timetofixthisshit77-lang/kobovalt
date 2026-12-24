@@ -148,11 +148,7 @@ function KoboApp() {
         <span>© {new Date().getFullYear()} KoboValt</span>
         <span>
           <ShieldCheck size={13} />
-          {!k.user
-            ? "Your savings journey starts here"
-            : k.mode === "sandbox"
-              ? "Sandbox environment · No real funds"
-              : "Server-verified term tracking"}
+          KoboValt · Secure Term Vaults
         </span>
         <button onClick={() => setHelp(true)}>
           How it works <ArrowUpRight size={12} />
