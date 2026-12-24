@@ -105,11 +105,7 @@ function KoboApp() {
           <div className="header-actions">
             <span className="mode-pill">
               <span className="live-dot" />
-              {!k.user
-                ? "KoboValt"
-                : k.mode === "sandbox"
-                  ? "Sandbox mode"
-                  : "Live account"}
+              "Vault Tracking"
             </span>
             <button
               className="icon-button help-button"

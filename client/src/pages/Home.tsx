@@ -96,11 +96,9 @@ export default function Home({ k }: { k: KoboState }) {
       <div className="demo-banner">
         <Sparkles size={14} />
         <span>
-          {k.isDemo
-            ? "You’re viewing illustrative sample tracking. Sign up or log in to activate a vault."
-            : k.mode === "sandbox"
-              ? "Sandbox environment. Try the full savings flow without sending real money."
-              : "Your account is connected to verified payment processing."}
+          {k.mode === "sandbox"
+            ? "Mobile Money requests are reviewed manually by an admin. Vault balances currently use sandbox tracking."
+            : "Mobile Money deposits are submitted for manual admin review."}
         </span>
         {!k.user && (
           <Link href="/account?auth=signup">

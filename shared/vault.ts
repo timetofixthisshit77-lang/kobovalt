@@ -36,7 +36,7 @@ export function calculatePayout(amount: number, interestRate: number): number {
   return Math.round(principal * (10_000 + basisPoints) / 10_000);
 }
 
-// Illustrative SANDBOX amounts only: not investment promises or live payment instructions.
+// Default package copy; configured database package details remain untouched.
 export const DEFAULT_PLANS: Plan[] = DAYS.map((days, index) => {
   const amount = [10000, 25000, 40000, 50000, 75000, 100000, 150000, 250000, 350000, 500000][index]!;
   const interestRate = [3, 5, 7, 9, 12, 16, 20, 26, 35, 50][index]!;
@@ -44,7 +44,11 @@ export const DEFAULT_PLANS: Plan[] = DAYS.map((days, index) => {
     id: `kobo-${days}`,
     days,
     name: ["Spark", "Sprout", "Steady", "Foundation", "Momentum", "Elevate", "Stride", "Horizon", "Legacy", "Evergreen"][index]!,
-    tagline: `${days}-day sandbox package`,
+    tagline: days <= 45
+      ? "Short-term discipline vault"
+      : days <= 150
+        ? "Build steady savings over time"
+        : "Long-term goal-focused savings",
     tier: tierForDays(days),
     amount,
     interestRate,
