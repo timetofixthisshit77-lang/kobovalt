@@ -269,7 +269,7 @@ export default function Admin({ k }: { k: KoboState }) {
         {draft && (
           <button
             type="submit"
-            className="button primary"
+            className="button primary admin-save-button"
             data-testid="admin-save-settings"
             disabled={saveDisabled}
           >
@@ -326,6 +326,9 @@ export default function Admin({ k }: { k: KoboState }) {
 
       {draft && (
         <>
+          <div className="admin-save-feedback" role="status" aria-live="polite" data-testid="admin-save-feedback">
+            {pending ? "Saving settings & packages…" : error ? error : saved ? "Settings & packages saved!" : dirty ? `${changedCount} unsaved changes` : "All settings are up to date."}
+          </div>
           <AdminMoneyPanel />
 
           <section className="admin-package-section">
@@ -443,7 +446,7 @@ export default function Admin({ k }: { k: KoboState }) {
             </span>
             <button
               type="submit"
-              className="button primary"
+              className="button primary admin-save-button"
               data-testid="admin-save-settings-footer"
               disabled={saveDisabled}
             >
