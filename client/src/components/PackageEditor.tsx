@@ -44,14 +44,8 @@ export function getPackageErrors(plan: Plan): PackageErrors {
   ) {
     errors.amount = "Use whole UGX between 5,000 and 100,000,000.";
   }
-  if (
-    !Number.isFinite(plan.interestRate) ||
-    plan.interestRate < 0 ||
-    plan.interestRate > 1000 ||
-    Math.abs(plan.interestRate * 100 - Math.round(plan.interestRate * 100)) >
-      1e-8
-  ) {
-    errors.interestRate = "Use 0–1,000%, with at most two decimal places.";
+  if (!Number.isSafeInteger(plan.payout) || plan.payout < plan.amount || plan.payout > 1000000000000) {
+    errors.payout = "Enter a whole UGX maturity payout at least equal to the lock amount.";
   }
   if (typeof plan.enabled !== "boolean") {
     errors.enabled = "Choose whether this package is active.";
