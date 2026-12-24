@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { calculatePayout, type Plan } from "@shared/vault";
+import { calculateInterestRate, type Plan } from "@shared/vault";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type EditableField =
-  "name" | "tagline" | "tier" | "days" | "amount" | "interestRate" | "enabled";
+  "name" | "tagline" | "tier" | "days" | "amount" | "payout" | "enabled";
 type PackageErrors = Partial<Record<EditableField | "id", string>>;
 
 export function getPackageErrors(plan: Plan): PackageErrors {
@@ -78,10 +78,8 @@ export default function PackageEditor({
 
   function update(field: EditableField, value: string | number | boolean) {
     const next = { ...plan, [field]: value };
-    next.payout =
-      Number.isFinite(next.amount) && Number.isFinite(next.interestRate)
-        ? calculatePayout(next.amount, next.interestRate)
-        : Number.NaN;
+    if (field === "amount" && next.payout < next.amount) next.payout = next.amount;
+    next.interestRate = calculateInterestRate(next.amount, next.payout);
     onChange(next);
   }
 
@@ -245,26 +243,12 @@ export default function PackageEditor({
             />
             {errorMessage("amount")}
           </label>
-          <label className="field-label" htmlFor={fieldId("interest-rate")}>
-            Interest Rate (%)
-            <input
-              id={fieldId("interest-rate")}
-              data-testid={fieldId("interest-rate")}
-              type="number"
-              inputMode="decimal"
-              value={
-                Number.isFinite(plan.interestRate) ? plan.interestRate : ""
-              }
-              min={0}
-              max={1000}
-              step={0.01}
-              required
-              onChange={event =>
-                update("interestRate", numberValue(event.target.value))
-              }
-              {...validationProps("interestRate")}
-            />
-            {errorMessage("interestRate")}
+          <label className="field-label" htmlFor={fieldId("payout")}>
+            Total Maturity Payout (UGX)
+            <input id={fieldId("payout")} data-testid={fieldId("payout")} type="number" inputMode="numeric"
+              value={Number.isFinite(plan.payout) ? plan.payout : ""} min={plan.amount} max={1000000000000} step={1} required
+              onChange={event => update("payout", numberValue(event.target.value))} {...validationProps("payout")} />
+            {errorMessage("payout")}
           </label>
         </div>
         <label className="toggle-label" htmlFor={fieldId("enabled")}>

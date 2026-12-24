@@ -217,12 +217,12 @@ export default function Home({ k }: { k: KoboState }) {
               <h3>{p.name}</h3>
               <p className="plan-description">{p.tagline}</p>
               <div className="plan-amount">
-                <span>Amount to lock</span>
+                <span>Amount to Invest</span>
                 <strong>{ugx(p.amount)}</strong>
               </div>
               <div className="plan-interest">
-                <strong>+{p.interestRate.toFixed(2)}% Return</strong>
-                <span>FULL TERM · NOT APR</span>
+                <span>Total maturity payout</span>
+                <strong className="emerald">{ugx(p.payout)}</strong>
               </div>
               <button
                 className={`button ${p.days === 90 ? "primary" : "plan-button"}`}
@@ -254,8 +254,7 @@ export default function Home({ k }: { k: KoboState }) {
         <div className="catalog-note">
           <ShieldCheck size={13} />
           <span>
-            Interest is for the full lock term. Accrual includes the total
-            payout. Funds stay locked until maturity.{" "}
+            Funds stay locked until the stated maturity payout unlocks.{" "}
             {k.mode === "sandbox" &&
               "All rates and payouts are sandbox examples, not guaranteed returns."}
           </span>

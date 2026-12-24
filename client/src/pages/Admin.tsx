@@ -140,7 +140,8 @@ export default function Admin({ k }: { k: KoboState }) {
 
   function addPackage() {
     const amount = 10000;
-    const interestRate = 3;
+    const payout = 10300;
+    const interestRate = calculateInterestRate(amount, payout);
     const plan: Plan = {
       id: crypto.randomUUID(),
       name: "New package",
@@ -149,7 +150,7 @@ export default function Admin({ k }: { k: KoboState }) {
       days: 14,
       amount,
       interestRate,
-      payout: calculatePayout(amount, interestRate),
+      payout,
       enabled: true,
     };
     editDraft(current => ({ ...current, plans: [...current.plans, plan] }));
@@ -163,7 +164,8 @@ export default function Admin({ k }: { k: KoboState }) {
         ...plan,
         name: plan.name.trim(),
         tagline: plan.tagline.trim(),
-        payout: calculatePayout(plan.amount, plan.interestRate),
+        payout: plan.payout,
+        interestRate: calculateInterestRate(plan.amount, plan.payout),
       })),
       accountName: draft.accountName.trim(),
       phone: draft.phone.trim(),

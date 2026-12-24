@@ -30,6 +30,11 @@ export function tierForDays(days: number): PackageTier {
 // Full-term illustrative return, NOT APR. UI drafts are clamped safely; the
 // server rejects invalid values before calling this helper. Convert the rate to
 // integer basis points and round the final UGX payout once (not daily accrual).
+export function calculateInterestRate(amount: number, payout: number): number {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(payout) || payout < amount) return Number.NaN;
+  return Math.round(((payout / amount) - 1) * 10_000) / 100;
+}
+
 export function calculatePayout(amount: number, interestRate: number): number {
   const principal = Number.isFinite(amount) ? Math.round(Math.max(0, Math.min(MAX_PACKAGE_AMOUNT, amount))) : 0;
   const basisPoints = Number.isFinite(interestRate) ? Math.round(Math.max(0, Math.min(MAX_INTEREST_RATE, interestRate)) * 100) : 0;

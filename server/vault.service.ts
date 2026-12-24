@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { users, vaultLedger, vaultMoneyRequests, vaultPaymentDetails, vaultSettings, vaults, vaultWallets } from "../drizzle/schema";
-import { DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type Transaction, type Vault } from "../shared/vault";
+import { calculateInterestRate, DEFAULT_PLANS, tierForDays, type AccountResponse, type AdminOverviewResponse, type AdminSettingsResponse, type PaymentMode, type Plan, type Transaction, type Vault } from "../shared/vault";
 import { getDb } from "./db";
 import { paymentMode } from "./vault.mode";
 import { lockInput, MAX_BALANCE, MAX_MONEY, paymentDetailsInput, planInput, requestWithdrawalInput, settingsInput, submitDepositInput, type LockInput, type SettingsInput } from "./vault.validation";
@@ -125,18 +125,19 @@ export function normalizePackages(values: unknown): Plan[] {
     }
     const amount = raw.amount as number;
     const payout = raw.payout as number;
-    const interestRate = raw.interestRate ?? Math.round((payout / amount - 1) * 10_000) / 100;
+    const interestRate = Number.isSafeInteger(payout) && payout >= amount
+      ? calculateInterestRate(amount, payout)
+      : raw.interestRate;
     const parsed = planInput.safeParse({
       id, name: raw.name ?? defaultPlan?.name ?? `${days}-day package`,
       tagline: raw.tagline ?? `${days}-day sandbox package`, tier: raw.tier ?? tierForDays(days),
-      days, amount, interestRate, enabled: raw.enabled,
+      days, amount, payout, interestRate, enabled: raw.enabled,
     });
     if (!parsed.success || ids.has(id)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
     ids.add(id);
-    // Old settings are server-owned, not client payout submissions. Preserve the
-    // historical full-term quote on reads even if two-decimal rates approximate it.
-    if (legacy && Number.isSafeInteger(payout) && payout >= amount && payout <= MAX_MONEY && payout <= MAX_BALANCE) {
-      return { ...parsed.data, payout };
+    // Preserve stored maturity payout exactly and derive the legacy rate internally.
+    if (Number.isSafeInteger(payout) && payout >= amount && payout <= MAX_MONEY && payout <= MAX_BALANCE) {
+      return { ...parsed.data, payout, interestRate: calculateInterestRate(amount, payout) };
     }
     return parsed.data;
   }).sort((a, b) => a.days - b.days || a.id.localeCompare(b.id));

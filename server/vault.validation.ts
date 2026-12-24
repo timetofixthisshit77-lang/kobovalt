@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { calculatePayout, MAX_INTEREST_RATE, MAX_PACKAGE_AMOUNT } from "../shared/vault";
+import { calculateInterestRate, MAX_INTEREST_RATE, MAX_PACKAGE_AMOUNT } from "../shared/vault";
 
 export const MAX_MONEY = 1_000_000_000_000;
 export const MAX_BALANCE = 9_000_000_000_000;
@@ -16,12 +16,15 @@ export const planInput = z.object({
   tier: z.enum(["short", "medium", "long"]),
   days: daysInput,
   amount: moneyInput.max(MAX_PACKAGE_AMOUNT),
-  interestRate: interestRateInput,
-  // Accepted for existing callers, but never used as authority, even when false,
-  // fractional or otherwise nonsensical. Only amount/rate determine the payout.
-  payout: z.unknown().optional(),
+  payout: moneyInput.max(MAX_BALANCE),
+  interestRate: interestRateInput.optional(),
   enabled: z.boolean(),
-}).strict().transform(plan => ({ ...plan, payout: calculatePayout(plan.amount, plan.interestRate) }));
+}).strict().transform(plan => {
+  const interestRate = calculateInterestRate(plan.amount, plan.payout);
+  if (!Number.isFinite(interestRate) || interestRate < 0 || interestRate > MAX_INTEREST_RATE)
+    throw new Error("Maturity payout must be at least equal to the lock amount and within supported limits");
+  return { ...plan, interestRate, payout: plan.payout };
+});
 export const settingsInput = z.object({
   plans: z.array(planInput).max(100).refine(plans => new Set(plans.map(plan => plan.id)).size === plans.length, "Package IDs must be unique"),
   accountName: z.string().trim().min(1).max(120),
