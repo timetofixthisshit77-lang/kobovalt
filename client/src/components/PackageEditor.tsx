@@ -39,7 +39,7 @@ export function getPackageErrors(plan: Plan): PackageErrors {
   }
   if (
     !Number.isSafeInteger(plan.amount) ||
-    plan.amount < 5000 ||
+    plan.amount < 5000
   ) {
     errors.amount = "Use whole UGX of at least 5,000.";
   }
