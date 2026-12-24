@@ -105,7 +105,7 @@ function KoboApp() {
           <div className="header-actions">
             <span className="mode-pill">
               <span className="live-dot" />
-              "Vault Tracking"
+              Vault Tracking
             </span>
             <button
               className="icon-button help-button"
