@@ -152,6 +152,12 @@ export function MoneyDialog({
     enabled: kind === "topup" && !!k.user,
     retry: false,
   });
+  const availableNetworks = details.data
+    ? (["mtn", "airtel"] as const).filter(n => details.data![n + "Number"].trim())
+    : [];
+  useEffect(() => {
+    if (availableNetworks.length && !availableNetworks.includes(network)) setNetwork(availableNetworks[0]);
+  }, [details.data?.mtnNumber, details.data?.airtelNumber, network]);
   const submitDeposit = trpc.vault.submitDeposit.useMutation();
   const requestWithdrawal = trpc.vault.requestWithdrawal.useMutation();
   const utils = trpc.useUtils();
@@ -260,14 +266,19 @@ export function MoneyDialog({
                 <p>Loading payment details…</p>
               ) : details.data ? (
                 <>
-                  <div className="payment-recipient">
-                    <span>MTN Mobile Money</span>
-                    <div className="payment-number-row"><strong>{details.data.mtnName} · {details.data.mtnNumber}</strong><button type="button" className="copy-number-button" disabled={!details.data.mtnNumber} onClick={() => void copyNumber(details.data!.mtnNumber)}><Copy size={12} /> Copy Number</button></div>
-                  </div>
-                  <div className="payment-recipient">
-                    <span>Airtel Money</span>
-                    <div className="payment-number-row"><strong>{details.data.airtelName} · {details.data.airtelNumber}</strong><button type="button" className="copy-number-button" disabled={!details.data.airtelNumber} onClick={() => void copyNumber(details.data!.airtelNumber)}><Copy size={12} /> Copy Number</button></div>
-                  </div>
+                  {details.data.mtnNumber.trim() && (
+                    <div className="payment-recipient">
+                      <span>MTN Mobile Money</span>
+                      <div className="payment-number-row"><strong>{details.data.mtnName} · {details.data.mtnNumber}</strong><button type="button" className="copy-number-button" onClick={() => void copyNumber(details.data!.mtnNumber)}><Copy size={12} /> Copy Number</button></div>
+                    </div>
+                  )}
+                  {details.data.airtelNumber.trim() && (
+                    <div className="payment-recipient">
+                      <span>Airtel Money</span>
+                      <div className="payment-number-row"><strong>{details.data.airtelName} · {details.data.airtelNumber}</strong><button type="button" className="copy-number-button" onClick={() => void copyNumber(details.data!.airtelNumber)}><Copy size={12} /> Copy Number</button></div>
+                    </div>
+                  )}
+                  {!availableNetworks.length && <p className="form-error">No receiving Mobile Money number has been configured yet.</p>}
                   {details.data.instructions && (
                     <p>{details.data.instructions}</p>
                   )}
@@ -287,8 +298,7 @@ export function MoneyDialog({
               disabled={busy}
               onChange={e => setNetwork(e.target.value as "mtn" | "airtel")}
             >
-              <option value="mtn">MTN Mobile Money</option>
-              <option value="airtel">Airtel Money</option>
+              {availableNetworks.map(n => <option key={n} value={n}>{n === "mtn" ? "MTN Mobile Money" : "Airtel Money"}</option>)}
             </select>
           </label>
           <label className="field-label">
@@ -365,7 +375,7 @@ export function MoneyDialog({
             type="submit"
             className="button primary full"
             disabled={
-              busy || (kind === "topup" && (!details.data || details.isLoading))
+              busy || (kind === "topup" && (!details.data || details.isLoading || !availableNetworks.length))
             }
           >
             {busy ? (

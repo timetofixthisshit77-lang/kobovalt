@@ -34,9 +34,11 @@ export type LockInput = z.infer<typeof lockInput>;
 export type SettingsInput = z.input<typeof settingsInput>;
 
 export const networkInput = z.enum(["mtn", "airtel"]);
+const receivingPhoneInput = z.string().trim().max(32).refine(value => value === "" || /^\+?[0-9 ()-]{7,32}$/.test(value), "Enter a valid phone number or leave blank");
+const receivingNameInput = z.string().trim().max(120);
 export const paymentDetailsInput = z.object({
-  mtnNumber: phoneInput, mtnName: z.string().trim().min(1).max(120),
-  airtelNumber: phoneInput, airtelName: z.string().trim().min(1).max(120),
+  mtnNumber: receivingPhoneInput, mtnName: receivingNameInput,
+  airtelNumber: receivingPhoneInput, airtelName: receivingNameInput,
   instructions: z.string().trim().min(1).max(2000),
 }).strict();
 export const submitDepositInput = z.object({ network: networkInput, amount: moneyInput, phone: phoneInput, transactionId: z.string().trim().min(4).max(100).regex(/^[A-Za-z0-9_-]+$/) }).strict();
