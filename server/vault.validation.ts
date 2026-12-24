@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { calculateInterestRate, MAX_INTEREST_RATE, MAX_PACKAGE_AMOUNT } from "../shared/vault";
+import { calculateInterestRate, MAX_INTEREST_RATE } from "../shared/vault";
 
-export const MAX_MONEY = 1_000_000_000_000;
-export const MAX_BALANCE = 9_000_000_000_000;
+export const MAX_MONEY = Number.MAX_SAFE_INTEGER;
+export const MAX_BALANCE = Number.MAX_SAFE_INTEGER;
 export const moneyInput = z.number().int().min(1).max(MAX_MONEY);
 export const daysInput = z.number().int().min(1).max(3650);
 export const packageIdInput = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Use letters, numbers, underscores or hyphens for the package ID");
@@ -15,7 +15,7 @@ export const planInput = z.object({
   tagline: z.string().trim().min(1).max(160),
   tier: z.enum(["short", "medium", "long"]),
   days: daysInput,
-  amount: moneyInput.max(MAX_PACKAGE_AMOUNT),
+  amount: moneyInput,
   payout: moneyInput.max(MAX_BALANCE),
   interestRate: interestRateInput.optional(),
   enabled: z.boolean(),
@@ -30,7 +30,7 @@ export const settingsInput = z.object({
   accountName: z.string().trim().min(1).max(120),
   phone: phoneInput,
 }).strict();
-export const lockInput = z.object({ packageId: packageIdInput, days: daysInput, expectedAmount: moneyInput.max(MAX_PACKAGE_AMOUNT), expectedPayout: moneyInput, requestId: requestIdInput }).strict();
+export const lockInput = z.object({ packageId: packageIdInput, days: daysInput, expectedAmount: moneyInput, expectedPayout: moneyInput, requestId: requestIdInput }).strict();
 export const topUpInput = z.object({ amount: moneyInput, phone: phoneInput, requestId: requestIdInput }).strict();
 export const withdrawInput = topUpInput.extend({ amount: moneyInput.min(5000) }).strict();
 export type LockInput = z.infer<typeof lockInput>;
