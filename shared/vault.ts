@@ -22,7 +22,6 @@ export type AdminOverviewResponse = { users: number; activeVaults: number; total
 export type TopUpResponse = { status: "credited" | "pending"; reference: string };
 
 export const MAX_PACKAGE_AMOUNT = Number.MAX_SAFE_INTEGER;
-export const MAX_INTEREST_RATE = 1000;
 export function tierForDays(days: number): PackageTier {
   return days <= 45 ? "short" : days <= 150 ? "medium" : "long";
 }
@@ -37,7 +36,7 @@ export function calculateInterestRate(amount: number, payout: number): number {
 
 export function calculatePayout(amount: number, interestRate: number): number {
   const principal = Number.isFinite(amount) ? amount : 0;
-  const basisPoints = Number.isFinite(interestRate) ? Math.round(Math.max(0, Math.min(MAX_INTEREST_RATE, interestRate)) * 100) : 0;
+  const basisPoints = Number.isFinite(interestRate) ? Math.round(Math.max(0, interestRate) * 100) : 0;
   return Math.round(principal * (10_000 + basisPoints) / 10_000);
 }
 

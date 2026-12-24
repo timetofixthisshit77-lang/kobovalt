@@ -56,10 +56,10 @@ describe("editable package validation", () => {
       expect(planInput.parse({ ...sample, amount: 10001, interestRate: 5.25, payout }).payout).toBe(10526);
     }
   });
-  it.each([0, 0.01, 0.29, 5.25, 999.99, 1000])("accepts two-decimal full-term rate %s", interestRate => {
+  it.each([0, 0.01, 0.29, 5.25, 999.99, 1000, 1000.01, 5000, 100000000.29])("accepts two-decimal full-term rate %s", interestRate => {
     expect(planInput.safeParse({ ...sample, interestRate }).success).toBe(true);
   });
-  it.each([-1, 1000.01, 0.001, 5.255, NaN, Infinity, "5"])("rejects invalid full-term rate %s", interestRate => {
+  it.each([-1, 0.001, 5.255, NaN, Infinity, "5"])("rejects invalid full-term rate %s", interestRate => {
     expect(planInput.safeParse({ ...sample, interestRate }).success).toBe(false);
   });
   it.each([0, -1, 10.5, MAX_PACKAGE_AMOUNT + 1, NaN, Infinity])("rejects invalid principal %s", amount => {
