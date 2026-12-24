@@ -97,8 +97,8 @@ export default function Home({ k }: { k: KoboState }) {
         <Sparkles size={14} />
         <span>
           {k.mode === "sandbox"
-            ? "Mobile Money requests are reviewed manually by an admin. Vault balances currently use sandbox tracking."
-            : "Mobile Money deposits are submitted for manual admin review."}
+            ? "Mobile Money deposits and payouts are verified manually by admin."
+            : "Mobile Money deposits and payouts are verified manually by admin."}
         </span>
         {!k.user && (
           <Link href="/account?auth=signup">
