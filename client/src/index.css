@@ -2302,3 +2302,29 @@ h2 {
 }
 
 .account-security { display:flex; justify-content:flex-end; margin:-8px 0 20px; }
+
+
+/* Home first-screen polish: compact mobile hero and restrained live-status pulse */
+.mode-pill .live-dot { animation: live-pulse 2.4s ease-out infinite; }
+@keyframes live-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(53,220,160,.06), 0 0 5px rgba(53,220,160,.22); }
+  50% { box-shadow: 0 0 0 5px rgba(53,220,160,.12), 0 0 10px rgba(53,220,160,.38); }
+}
+@media (max-width: 600px) {
+  .page-eyebrow { margin-bottom: 15px; }
+  .home-hero { margin-bottom: 14px; gap: 12px; }
+  .home-hero h1 { font-size: 34px; line-height: 1.08; letter-spacing: -1.35px; }
+  .home-hero > div > p { font-size: 10px; line-height: 1.55; margin-top: 9px; }
+  .demo-banner { margin-bottom: 14px; padding: 8px 9px; font-size: 8px; line-height: 1.45; }
+  .portfolio-stats { margin-bottom: 22px; }
+  .portfolio-stats article { padding: 13px 12px; }
+  .stat-top { margin-bottom: 8px; }
+  .portfolio-stats article > strong { font-size: clamp(18px, 5.5vw, 23px); letter-spacing: -.5px; }
+  .portfolio-stats a, .stat-caption { margin-top: 8px; line-height: 1.4; }
+  .catalog-section .section-heading { margin-bottom: 13px; }
+  .catalog-section h2 { font-size: 19px; }
+  .catalog-section .section-kicker { margin-bottom: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-pill .live-dot { animation: none; }
+}

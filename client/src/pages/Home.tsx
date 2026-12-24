@@ -97,7 +97,7 @@ export default function Home({ k }: { k: KoboState }) {
         <Sparkles size={14} />
         <span>
           {k.mode === "sandbox"
-            ? "Mobile Money deposits and payouts are verified manually by admin."
+            ? "MTN MoMo & Airtel Money • Verified deposits • Daily yield tracking"
             : "Mobile Money deposits and payouts are verified manually by admin."}
         </span>
         {!k.user && (
