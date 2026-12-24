@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { calculateInterestRate, MAX_INTEREST_RATE } from "../shared/vault";
+import { calculateInterestRate } from "../shared/vault";
 
 export const MAX_MONEY = Number.MAX_SAFE_INTEGER;
 export const MAX_BALANCE = Number.MAX_SAFE_INTEGER;
 export const moneyInput = z.number().int().min(1).max(MAX_MONEY);
 export const daysInput = z.number().int().min(1).max(3650);
 export const packageIdInput = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Use letters, numbers, underscores or hyphens for the package ID");
-export const interestRateInput = z.number().min(0).max(MAX_INTEREST_RATE).refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, "Interest rate supports at most two decimal places");
+export const interestRateInput = z.number().min(0).refine(value => Math.round(value * 100) / 100 === value, "Interest rate supports at most two decimal places");
 export const requestIdInput = z.string().min(8).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 export const phoneInput = z.string().trim().min(7).max(32).regex(/^\+?[0-9 ()-]+$/, "Enter a valid phone number");
 export const planInput = z.object({
@@ -21,7 +21,7 @@ export const planInput = z.object({
   enabled: z.boolean(),
 }).strict().transform(plan => {
   const interestRate = calculateInterestRate(plan.amount, plan.payout);
-  if (!Number.isFinite(interestRate) || interestRate < 0 || interestRate > MAX_INTEREST_RATE)
+  if (!Number.isFinite(interestRate) || interestRate < 0)
     throw new Error("Maturity payout must be at least equal to the lock amount and within supported limits");
   return { ...plan, interestRate, payout: plan.payout };
 });

@@ -208,8 +208,10 @@ describe.skipIf(!isolated)("package administration with isolated real database",
     expect(vault.payout).toBe(1_100_000_000);
     expect((await caller().account()).wallet.fundingBalance).toBe(0);
     await expect(save([{ ...maximum, amount: MAX_PACKAGE_AMOUNT + 1 }])).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(save([{ ...maximum, interestRate: 1000.01 }])).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect((await admin().adminSettings()).plans).toEqual([maximum]);
+    const highReturn = { ...custom, amount: 10000, interestRate: 4900, payout: 500000 };
+    await save([highReturn]);
+    expect((await admin().adminSettings()).plans).toEqual([highReturn]);
   });
   it("reads legacy settings without writes, upgrades existing modes once, preserves recipients and edits", async () => {
     expect(await bootstrapPackages()).toEqual({ upgradedModes: [] });
