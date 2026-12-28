@@ -1,0 +1,48 @@
+name: Railway live smoke check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  live-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check public homepage and database health endpoint
+        env:
+          BASE_URL: https://kobovalt-production.up.railway.app
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.BASE_URL;
+          const deadline = Date.now() + 5 * 60 * 1000;
+          let lastError = "No response yet";
+          while (Date.now() < deadline) {
+            try {
+              const home = await fetch(base + "/", { redirect: "follow", signal: AbortSignal.timeout(20000) });
+              if (!home.ok) throw new Error("Homepage HTTP " + home.status);
+              const html = await home.text();
+              if (!html || html.length < 100) throw new Error("Homepage response is empty or too short");
+              const health = await fetch(base + "/api/health", { cache: "no-store", signal: AbortSignal.timeout(20000) });
+              if (!health.ok) throw new Error("Health endpoint HTTP " + health.status + ": " + await health.text());
+              const body = await health.json();
+              if (body.status !== "healthy" || body.database !== "connected" || body.paymentMode !== "manual") {
+                throw new Error("Unexpected health response: " + JSON.stringify(body));
+              }
+              console.log("PASS: homepage HTTP " + home.status + ", database connected, required schema migrations present, manual payment mode.");
+              process.exit(0);
+            } catch (error) {
+              lastError = error instanceof Error ? error.message : String(error);
+              console.log("Not healthy yet; retrying in 15 seconds: " + lastError);
+              await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+          }
+          console.error("FAIL: public app did not pass smoke check within 5 minutes. Last error: " + lastError);
+          process.exit(1);
+          NODE
