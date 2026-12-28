@@ -22,13 +22,17 @@ function isReadStatement(query: unknown): boolean {
 }
 
 function createDb(uri: string) {
+  // Railway's private internal MySQL endpoint uses its platform network
+  // and may present a self-signed certificate. Do not force TLS there.
+  // External database endpoints (including TiDB Cloud) must use TLS 1.2+.
+  const hostname = new URL(uri).hostname.toLowerCase();
+  const ssl = hostname.endsWith(".railway.internal")
+    ? undefined
+    : { minVersion: "TLSv1.2" as const };
+
   const pool = mysql.createPool({
     uri,
-    // TiDB Cloud Starter public endpoints require TLS. Node.js's built-in
-    // trusted CA store is sufficient; enforce TLS 1.2 or newer.
-    ssl: {
-      minVersion: "TLSv1.2",
-    },
+    ...(ssl ? { ssl } : {}),
     connectionLimit: 10,
     // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,
