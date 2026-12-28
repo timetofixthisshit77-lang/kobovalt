@@ -24,6 +24,11 @@ function isReadStatement(query: unknown): boolean {
 function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
+    // TiDB Cloud Starter public endpoints require TLS. Node.js's built-in
+    // trusted CA store is sufficient; enforce TLS 1.2 or newer.
+    ssl: {
+      minVersion: "TLSv1.2",
+    },
     connectionLimit: 10,
     // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,
