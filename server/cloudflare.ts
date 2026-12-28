@@ -4,11 +4,14 @@ import { createServer } from "node:http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerKoboAuthRoutes } from "./kobo-auth";
 import { publicPlatformScript } from "./_core/publicConfig";
-import { appRouter } from "./_core/../routers";
+import { appRouter } from "./routers";
 import { createContext } from "./_core/context";
 import { registerHealth } from "./vault.health";
 import { registerPaymentWebhook } from "./vault.webhook";
 import { reconcileMaturedVaults } from "./vault.service";
+
+interface CloudflareExecutionContext { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void; }
+interface CloudflareScheduledController { scheduledTime: number; cron: string; }
 
 interface CloudflareEnv {
   HYPERDRIVE: { connectionString: string };
@@ -36,7 +39,7 @@ server.listen(3000);
 const expressWorker = httpServerHandler(server);
 
 export default {
-  async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: CloudflareEnv, ctx: CloudflareExecutionContext): Promise<Response> {
     configureDatabase(env);
     const path = new URL(request.url).pathname;
     if (path.startsWith("/api/") || path === "/api") {
@@ -44,7 +47,7 @@ export default {
     }
     return env.ASSETS.fetch(request);
   },
-  async scheduled(_controller: ScheduledController, env: CloudflareEnv, _ctx: ExecutionContext) {
+  async scheduled(_controller: CloudflareScheduledController, env: CloudflareEnv, _ctx: ExecutionContext) {
     configureDatabase(env);
     await reconcileMaturedVaults();
   },
