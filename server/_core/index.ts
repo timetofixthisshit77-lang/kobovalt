@@ -9,7 +9,7 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { registerHealth } from "../vault.health";
 import { registerPaymentWebhook } from "../vault.webhook";
-import { startMaturityWorker } from "../vault.worker";
+import { recoverMaturedVaults } from "../vault.worker";
 import { migrate } from "drizzle-orm/mysql2/migrator";
 import { getDb } from "../db";
 
@@ -48,15 +48,13 @@ async function startServer() {
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
   server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
-  const stopWorker = startMaturityWorker();
-  server.on("close", stopWorker);
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
-      stopWorker();
       server.close(() => process.exit(0));
     });
   }
   server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
+  void recoverMaturedVaults();
 }
 
 startServer().catch(error => { console.error(error); process.exit(1); });

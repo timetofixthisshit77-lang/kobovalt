@@ -21,14 +21,19 @@ function isReadStatement(query: unknown): boolean {
   return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
+// Railway's private network is already encrypted and its MySQL presents a
+// self-signed certificate; loopback never leaves the machine. Every other host
+// keeps certificate-verified TLS 1.2 or newer (TiDB Cloud requires it).
+export function databaseTls(uri: string): { ssl?: { minVersion: "TLSv1.2" } } {
+  const host = URL.canParse(uri) ? new URL(uri).hostname : "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(host);
+  return local || host.endsWith(".railway.internal") ? {} : { ssl: { minVersion: "TLSv1.2" } };
+}
+
 function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
-    // TiDB Cloud Starter public endpoints require TLS. Node.js's built-in
-    // trusted CA store is sufficient; enforce TLS 1.2 or newer.
-    ssl: {
-      minVersion: "TLSv1.2",
-    },
+    ...databaseTls(uri),
     connectionLimit: 10,
     // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,

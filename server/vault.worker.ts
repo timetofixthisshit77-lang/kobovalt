@@ -1,19 +1,9 @@
 import { reconcileMaturedVaults } from "./vault.service";
 
-export const MATURITY_INTERVAL_MS = 15_000;
-export function startMaturityWorker(reconcile = reconcileMaturedVaults) {
-  let running = false;
-  let stopped = false;
-  const tick = async () => {
-    if (running || stopped) return;
-    running = true;
-    try { await reconcile(); }
-    catch { console.error("[Vault worker] Reconciliation failed; retrying on the next tick"); }
-    finally { running = false; }
-  };
-  // Immediate recovery after every application restart; no external scheduler.
-  void tick();
-  const timer = setInterval(() => { void tick(); }, MATURITY_INTERVAL_MS);
-  timer.unref();
-  return () => { stopped = true; clearInterval(timer); };
+// Runs once per process start. There is deliberately no timer, so an idle app
+// makes no database traffic and can sleep. Due vaults are also settled whenever
+// an account is read or spent from, and when the admin overview is opened.
+export async function recoverMaturedVaults(reconcile = reconcileMaturedVaults): Promise<void> {
+  try { await reconcile(); }
+  catch { console.error("[Vault worker] Startup reconciliation failed; vaults will settle on next access"); }
 }
