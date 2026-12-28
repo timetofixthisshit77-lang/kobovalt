@@ -47,7 +47,7 @@ export default {
     }
     return env.ASSETS.fetch(request);
   },
-  async scheduled(_controller: CloudflareScheduledController, env: CloudflareEnv, _ctx: ExecutionContext) {
+  async scheduled(_controller: CloudflareScheduledController, env: CloudflareEnv, _ctx: CloudflareExecutionContext) {
     configureDatabase(env);
     await reconcileMaturedVaults();
   },
