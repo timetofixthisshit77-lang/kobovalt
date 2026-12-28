@@ -1,0 +1,45 @@
+name: Cloudflare Free migration checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "client/**"
+      - "drizzle/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/cloudflare-checks.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type-check application and Worker entry
+        run: pnpm check
+      - name: Build static frontend
+        run: pnpm build:static
+      - name: Validate Cloudflare Worker bundle without deploying
+        run: |
+          cp wrangler.jsonc /tmp/wrangler.jsonc
+          sed -i 's/REPLACE_WITH_CLOUDFLARE_HYPERDRIVE_ID/00000000-0000-0000-0000-000000000000/' wrangler.jsonc
+          npx wrangler deploy --dry-run --outdir=/tmp/kobovalt-worker-dry-run
+          mv /tmp/wrangler.jsonc wrangler.jsonc
