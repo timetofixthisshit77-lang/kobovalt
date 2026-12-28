@@ -22,7 +22,6 @@ const PREVIEW_HOSTS = [
 ];
 function allowHosts() {
   const configuredOrigins = [
-    "https://kobovalt-production.up.railway.app",
     process.env.BETTER_AUTH_URL,
     process.env.APP_URL,
   ].filter((value): value is string => Boolean(value?.trim()));
@@ -30,7 +29,6 @@ function allowHosts() {
     ...PREVIEW_HOSTS,
     "localhost:*",
     "127.0.0.1:*",
-    "*.up.railway.app",
     ...configuredOrigins,
     ...(process.env.KOBO_AUTH_ALLOWED_HOSTS ?? "")
       .split(",")
@@ -205,11 +203,6 @@ function requestOriginAllowed(req: Request) {
     )
       return false;
     return allowHosts().some(x => {
-      if (x === "*.up.railway.app") {
-        return url.protocol === "https:" &&
-          url.hostname.endsWith(".up.railway.app") &&
-          url.hostname !== "up.railway.app";
-      }
       if (x.includes("://")) {
         try {
           const trusted = new URL(x);
