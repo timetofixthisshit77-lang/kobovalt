@@ -1,0 +1,87 @@
+name: One-time Railway MySQL to TiDB Starter migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_migration:
+        description: "Type MIGRATE to confirm the one-time database copy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-time-railway-tidb-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: ${{ inputs.confirm_migration == 'MIGRATE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install MySQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mysql-client
+
+      - name: Validate credentials and target database
+        env:
+          RAILWAY_HOST: ${{ secrets.RAILWAY_MYSQL_HOST }}
+          RAILWAY_PORT: ${{ secrets.RAILWAY_MYSQL_PORT }}
+          RAILWAY_USER: ${{ secrets.RAILWAY_MYSQL_USER }}
+          RAILWAY_PASSWORD: ${{ secrets.RAILWAY_MYSQL_PASSWORD }}
+          RAILWAY_DATABASE: ${{ secrets.RAILWAY_MYSQL_DATABASE }}
+          TIDB_HOST: ${{ secrets.TIDB_HOST }}
+          TIDB_PORT: ${{ secrets.TIDB_PORT }}
+          TIDB_USER: ${{ secrets.TIDB_USER }}
+          TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+          TIDB_DATABASE: ${{ secrets.TIDB_DATABASE }}
+        run: |
+          set -euo pipefail
+          for name in RAILWAY_HOST RAILWAY_PORT RAILWAY_USER RAILWAY_PASSWORD RAILWAY_DATABASE TIDB_HOST TIDB_PORT TIDB_USER TIDB_PASSWORD TIDB_DATABASE; do
+            if [ -z "${!name}" ]; then echo "Missing GitHub Secret: $name"; exit 1; fi
+          done
+          [[ "$RAILWAY_DATABASE" =~ ^[A-Za-z0-9_]+$ ]] || { echo "Railway database name must contain only letters, numbers, underscores."; exit 1; }
+          [[ "$TIDB_DATABASE" =~ ^[A-Za-z0-9_]+$ ]] || { echo "TiDB database name must contain only letters, numbers, underscores."; exit 1; }
+          echo "Secrets are present; values are not printed."
+
+      - name: Copy database directly (no dump artifact)
+        env:
+          RAILWAY_HOST: ${{ secrets.RAILWAY_MYSQL_HOST }}
+          RAILWAY_PORT: ${{ secrets.RAILWAY_MYSQL_PORT }}
+          RAILWAY_USER: ${{ secrets.RAILWAY_MYSQL_USER }}
+          RAILWAY_PASSWORD: ${{ secrets.RAILWAY_MYSQL_PASSWORD }}
+          RAILWAY_DATABASE: ${{ secrets.RAILWAY_MYSQL_DATABASE }}
+          TIDB_HOST: ${{ secrets.TIDB_HOST }}
+          TIDB_PORT: ${{ secrets.TIDB_PORT }}
+          TIDB_USER: ${{ secrets.TIDB_USER }}
+          TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+          TIDB_DATABASE: ${{ secrets.TIDB_DATABASE }}
+        run: |
+          set -euo pipefail
+          DUMP_FILE="$(mktemp)"
+          trap 'rm -f "$DUMP_FILE"' EXIT
+
+          export MYSQL_PWD="$RAILWAY_PASSWORD"
+          SOURCE_TABLES="$(mysql --connect-timeout=20 --host="$RAILWAY_HOST" --port="$RAILWAY_PORT" --user="$RAILWAY_USER" --database="$RAILWAY_DATABASE" --batch --skip-column-names --execute="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")"
+          if [ "$SOURCE_TABLES" -lt 1 ]; then echo "Source database has no base tables, or source connection failed."; exit 1; fi
+          echo "Railway source connection OK; base tables: $SOURCE_TABLES"
+
+          mysqldump --connect-timeout=30 --host="$RAILWAY_HOST" --port="$RAILWAY_PORT" --user="$RAILWAY_USER" --databases "$RAILWAY_DATABASE" --single-transaction --skip-lock-tables --no-tablespaces --column-statistics=0 --routines --triggers --events --hex-blob --set-gtid-purged=OFF > "$DUMP_FILE"
+          unset MYSQL_PWD
+
+          export MYSQL_PWD="$TIDB_PASSWORD"
+          mysql --connect-timeout=150 --host="$TIDB_HOST" --port="$TIDB_PORT" --user="$TIDB_USER" --ssl-mode=VERIFY_IDENTITY --execute="CREATE DATABASE IF NOT EXISTS \`$TIDB_DATABASE\`"
+          TARGET_TABLES="$(mysql --connect-timeout=150 --host="$TIDB_HOST" --port="$TIDB_PORT" --user="$TIDB_USER" --ssl-mode=VERIFY_IDENTITY --database="$TIDB_DATABASE" --batch --skip-column-names --execute="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")"
+          if [ "$TARGET_TABLES" -ne 0 ]; then echo "STOP: TiDB target already contains base tables. Nothing imported; choose a clean target database."; exit 1; fi
+
+          mysql --connect-timeout=150 --host="$TIDB_HOST" --port="$TIDB_PORT" --user="$TIDB_USER" --ssl-mode=VERIFY_IDENTITY < "$DUMP_FILE"
+          unset MYSQL_PWD
+
+          export MYSQL_PWD="$TIDB_PASSWORD"
+          IMPORTED_TABLES="$(mysql --connect-timeout=150 --host="$TIDB_HOST" --port="$TIDB_PORT" --user="$TIDB_USER" --ssl-mode=VERIFY_IDENTITY --database="$TIDB_DATABASE" --batch --skip-column-names --execute="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")"
+          unset MYSQL_PWD
+          if [ "$IMPORTED_TABLES" -ne "$SOURCE_TABLES" ]; then echo "WARNING: source had $SOURCE_TABLES base tables; target has $IMPORTED_TABLES. Review migration before switching app."; exit 1; fi
+          echo "SUCCESS: imported base table count matches ($IMPORTED_TABLES). This is not a full row-by-row verification."
