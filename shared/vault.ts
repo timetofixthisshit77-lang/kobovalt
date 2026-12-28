@@ -35,9 +35,14 @@ export function calculateInterestRate(amount: number, payout: number): number {
 }
 
 export function calculatePayout(amount: number, interestRate: number): number {
-  const principal = Number.isFinite(amount) ? amount : 0;
-  const basisPoints = Number.isFinite(interestRate) ? Math.round(Math.max(0, interestRate) * 100) : 0;
-  return Math.round(principal * (10_000 + basisPoints) / 10_000);
+  // Draft previews must stay finite, safe, and within the supported package
+  // payout ceiling even when an admin form contains hostile/invalid values.
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const principal = Math.min(Math.floor(amount), MAX_PACKAGE_AMOUNT);
+  const rate = Number.isFinite(interestRate) ? Math.min(1000, Math.max(0, interestRate)) : 0;
+  const basisPoints = Math.round(rate * 100);
+  const payout = Math.round(principal * (10_000 + basisPoints) / 10_000);
+  return Math.min(1_100_000_000, Number.isSafeInteger(payout) ? payout : 1_100_000_000);
 }
 
 // Default package copy; configured database package details remain untouched.

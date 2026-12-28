@@ -125,7 +125,7 @@ export function normalizePackages(values: unknown): Plan[] {
     }
     const amount = raw.amount as number;
     const payout = raw.payout as number;
-    const interestRate = Number.isSafeInteger(payout) && payout >= amount
+    const interestRate = legacy && Number.isSafeInteger(payout) && payout >= amount
       ? calculateInterestRate(amount, payout)
       : raw.interestRate;
     const parsed = planInput.safeParse({
@@ -135,8 +135,9 @@ export function normalizePackages(values: unknown): Plan[] {
     });
     if (!parsed.success || ids.has(id)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Invalid saved package settings" });
     ids.add(id);
-    // Preserve stored maturity payout exactly and derive the legacy rate internally.
-    if (Number.isSafeInteger(payout) && payout >= amount && payout <= MAX_MONEY && payout <= MAX_BALANCE) {
+    // Preserve historical legacy quotes exactly. Modern package payout is derived
+    // from the server-validated principal and interest rate, never the saved/client quote.
+    if (legacy && Number.isSafeInteger(payout) && payout >= amount && payout <= MAX_MONEY && payout <= MAX_BALANCE) {
       return { ...parsed.data, payout, interestRate: calculateInterestRate(amount, payout) };
     }
     return parsed.data;

@@ -35,25 +35,33 @@ describe("unsupported provider webhook", () => {
     expect((res as any).json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("not supported") }));
   });
 });
-describe("app-owned maturity worker", () => {
-  it("recovers immediately on startup, runs every 15 seconds, and stops with its owner", async () => {
+describe("app-owned maturity reconciliation", () => {
+  it("reconciles once at startup and stops cleanly without recurring timer ticks", async () => {
     vi.useFakeTimers();
     const reconcile = vi.fn().mockResolvedValue(0);
     const stop = startMaturityWorker(reconcile);
-    await vi.advanceTimersByTimeAsync(0); expect(reconcile).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS); expect(reconcile).toHaveBeenCalledTimes(2);
-    stop(); await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 3); expect(reconcile).toHaveBeenCalledTimes(2);
-    const stopAfterRestart = startMaturityWorker(reconcile);
-    await vi.advanceTimersByTimeAsync(0); expect(reconcile).toHaveBeenCalledTimes(3); stopAfterRestart();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 10);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    stop();
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 3);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    const restart = startMaturityWorker(reconcile);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    restart();
   });
-  it("does not overlap slow reconciliation ticks and retries after an error", async () => {
+  it("logs startup reconciliation errors without scheduling background retries", async () => {
     vi.useFakeTimers();
-    let finish!: () => void;
-    const reconcile = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; })).mockRejectedValueOnce(new Error("isolated failure")).mockResolvedValue(0);
+    const reconcile = vi.fn().mockRejectedValue(new Error("isolated failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const stop = startMaturityWorker(reconcile);
-    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 2); expect(reconcile).toHaveBeenCalledTimes(1);
-    finish(); await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS); expect(reconcile).toHaveBeenCalledTimes(2); expect(log).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS); expect(reconcile).toHaveBeenCalledTimes(3); stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 5);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

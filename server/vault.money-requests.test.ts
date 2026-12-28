@@ -10,14 +10,13 @@ import { recordMode } from "./vault.mode";
 // This suite can only run against an explicitly provisioned, isolated test DB.
 const isolated = process.env.MANUS_WEBDEV_TEST_ACTIVE === "1";
 describe.skipIf(!isolated)("manual mobile-money queues (isolated MySQL only)", () => {
-  const dbPromise = requireDb();
   let db: Awaited<ReturnType<typeof requireDb>>;
   let user: NonNullable<TrpcContext["user"]>;
   const ctx = (u: TrpcContext["user"] = user): TrpcContext => ({ user: u, req: { headers: {} } as never, res: {} as never });
   const caller = () => appRouter.createCaller(ctx()).vault;
   const admin = () => appRouter.createCaller(ctx({ ...user, role: "admin" })).vault;
 
-  beforeAll(async () => { db = await dbPromise; });
+  beforeAll(async () => { if (isolated) db = await requireDb(); });
   beforeEach(async () => {
     const openId = `money-test-${randomUUID()}`;
     await db.insert(users).values({ openId, name: "Money Test User", email: "money-test@example.invalid", role: "user" });
