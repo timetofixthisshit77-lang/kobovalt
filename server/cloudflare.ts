@@ -1,0 +1,51 @@
+import express from "express";
+import { httpServerHandler } from "cloudflare:node";
+import { createServer } from "node:http";
+import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { registerKoboAuthRoutes } from "./kobo-auth";
+import { publicPlatformScript } from "./_core/publicConfig";
+import { appRouter } from "./_core/../routers";
+import { createContext } from "./_core/context";
+import { registerHealth } from "./vault.health";
+import { registerPaymentWebhook } from "./vault.webhook";
+import { reconcileMaturedVaults } from "./vault.service";
+
+interface CloudflareEnv {
+  HYPERDRIVE: { connectionString: string };
+  ASSETS: { fetch(request: Request): Promise<Response> };
+}
+
+function configureDatabase(env: CloudflareEnv) {
+  // Hyperdrive provides a MySQL URL; db.ts continues to use mysql2 + Drizzle.
+  process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
+}
+
+const app = express();
+registerPaymentWebhook(app);
+registerHealth(app);
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.get("/api/platform/config.js", (_req, res) => {
+  res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
+});
+registerKoboAuthRoutes(app);
+app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
+
+const server = createServer(app);
+server.listen(3000);
+const expressWorker = httpServerHandler(server);
+
+export default {
+  async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
+    configureDatabase(env);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/api/") || path === "/api") {
+      return expressWorker(request, env, ctx);
+    }
+    return env.ASSETS.fetch(request);
+  },
+  async scheduled(_controller: ScheduledController, env: CloudflareEnv, _ctx: ExecutionContext) {
+    configureDatabase(env);
+    await reconcileMaturedVaults();
+  },
+};
