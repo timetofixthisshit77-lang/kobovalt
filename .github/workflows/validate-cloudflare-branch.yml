@@ -1,4 +1,5 @@
 name: Validate KoboValt Cloudflare branch
+# Runs after each migration-branch update to catch regressions.
 
 on:
   pull_request:
