@@ -1,6 +1,4 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -21,26 +19,36 @@ function isReadStatement(query: unknown): boolean {
   return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
-function createDb(uri: string) {
-  // Railway's private internal MySQL endpoint uses its platform network
-  // and may present a self-signed certificate. Do not force TLS there.
-  // External database endpoints (including TiDB Cloud) must use TLS 1.2+.
+async function createDb(uri: string): Promise<any> {
+  // Cloudflare Workers use TiDB's HTTPS driver; this avoids unsupported
+  // MySQL TCP/TLS handshakes while retaining the existing Drizzle queries.
+  if (process.env.DB_DRIVER === "tidb-serverless") {
+    const [{ connect }, { drizzle }] = await Promise.all([
+      import("@tidbcloud/serverless"),
+      import("drizzle-orm/tidb-serverless"),
+    ]);
+    const client = connect({ url: uri });
+    return drizzle({ client });
+  }
+
+  // Traditional MySQL driver for local and Node.js deployments.
+  const [{ default: mysql }, { drizzle }] = await Promise.all([
+    import("mysql2/promise"),
+    import("drizzle-orm/mysql2"),
+  ]);
   const hostname = new URL(uri).hostname.toLowerCase();
   const ssl = hostname.endsWith(".railway.internal")
     ? undefined
     : { minVersion: "TLSv1.2" as const };
-
   const pool = mysql.createPool({
     uri,
     ...(ssl ? { ssl } : {}),
     connectionLimit: 10,
-    // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,
     idleTimeout: IDLE_TIMEOUT_MS,
   });
 
-  // Retry a read once on another connection when its connection was lost.
-  // Writes are not retried: a lost connection cannot tell whether they applied.
+  // Retry reads once after a dropped connection; never retry writes.
   for (const method of ["query", "execute"] as const) {
     const run = pool[method].bind(pool) as (...args: unknown[]) => Promise<unknown>;
     const runWithRetry = async (...args: unknown[]) => {
@@ -53,17 +61,16 @@ function createDb(uri: string) {
     };
     Object.assign(pool, { [method]: runWithRetry });
   }
-
   return drizzle(pool);
 }
 
-let _db: ReturnType<typeof createDb> | null = null;
+let _db: any = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = createDb(process.env.DATABASE_URL);
+      _db = await createDb(process.env.DATABASE_URL);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
