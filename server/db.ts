@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
+import type { MySql2Database } from "drizzle-orm/mysql2";
 
 // The managed database closes a connection after about 340 seconds without
 // traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
@@ -19,7 +20,9 @@ function isReadStatement(query: unknown): boolean {
   return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
-async function createDb(uri: string): Promise<any> {
+type Database = MySql2Database;
+
+async function createDb(uri: string): Promise<Database> {
   // Cloudflare Workers use TiDB's HTTPS driver; this avoids unsupported
   // MySQL TCP/TLS handshakes while retaining the existing Drizzle queries.
   if (process.env.DB_DRIVER === "tidb-serverless") {
@@ -28,7 +31,7 @@ async function createDb(uri: string): Promise<any> {
       import("drizzle-orm/tidb-serverless"),
     ]);
     const client = connect({ url: uri });
-    return drizzle({ client });
+    return drizzle({ client }) as unknown as Database;
   }
 
   // Traditional MySQL driver for local and Node.js deployments.
@@ -64,7 +67,7 @@ async function createDb(uri: string): Promise<any> {
   return drizzle(pool);
 }
 
-let _db: any = null;
+let _db: Database | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
