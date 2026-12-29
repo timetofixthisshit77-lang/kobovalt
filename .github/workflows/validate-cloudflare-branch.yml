@@ -1,0 +1,32 @@
+name: Validate KoboValt Cloudflare branch
+# Runs after each migration-branch update to catch regressions.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [fix/cloudflare-tidb-http-driver]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies and refresh lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Type-check
+        run: pnpm check
+      - name: Unit tests
+        run: pnpm test
+      - name: Build static frontend
+        run: pnpm build:static
