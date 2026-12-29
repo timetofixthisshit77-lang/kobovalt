@@ -14,13 +14,14 @@ interface CloudflareExecutionContext { waitUntil(promise: Promise<unknown>): voi
 interface CloudflareScheduledController { scheduledTime: number; cron: string; }
 
 interface CloudflareEnv {
-  HYPERDRIVE: { connectionString: string };
+  DATABASE_URL: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
 function configureDatabase(env: CloudflareEnv) {
-  // Hyperdrive provides a MySQL URL; db.ts continues to use mysql2 + Drizzle.
-  process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
+  // TiDB Cloud's serverless driver communicates over HTTPS from Workers.
+  process.env.DATABASE_URL = env.DATABASE_URL;
+  process.env.DB_DRIVER = "tidb-serverless";
 }
 
 const app = express();
