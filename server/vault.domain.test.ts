@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calculateTracking, DAYS, DEFAULT_PLANS, type Vault } from "../shared/vault";
 import { paymentWebhook } from "./vault.webhook";
-import { recoverMaturedVaults } from "./vault.worker";
+import { startMaturityWorker } from "./vault.worker";
+
+const MATURITY_INTERVAL_MS = 15_000; // the old polling period; nothing may repeat on it
 
 const vault: Vault = { id: "sample", days: 28, name: "Sample", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -35,18 +37,33 @@ describe("unsupported provider webhook", () => {
     expect((res as any).json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("not supported") }));
   });
 });
-describe("startup maturity recovery", () => {
-  it("reconciles exactly once and leaves no timer behind", async () => {
+describe("app-owned maturity reconciliation", () => {
+  it("reconciles once at startup and stops cleanly without recurring timer ticks", async () => {
     vi.useFakeTimers();
     const reconcile = vi.fn().mockResolvedValue(0);
-    await recoverMaturedVaults(reconcile);
-    await vi.advanceTimersByTimeAsync(3_600_000);
+    const stop = startMaturityWorker(reconcile);
+    await vi.advanceTimersByTimeAsync(0);
     expect(reconcile).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 10);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    stop();
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 3);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    const restart = startMaturityWorker(reconcile);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    restart();
   });
-  it("logs a failure without crashing the server", async () => {
+  it("logs startup reconciliation errors without scheduling background retries", async () => {
+    vi.useFakeTimers();
+    const reconcile = vi.fn().mockRejectedValue(new Error("isolated failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(recoverMaturedVaults(vi.fn().mockRejectedValue(new Error("isolated failure")))).resolves.toBeUndefined();
+    const stop = startMaturityWorker(reconcile);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(MATURITY_INTERVAL_MS * 5);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    stop();
   });
 });
