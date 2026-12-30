@@ -44,7 +44,7 @@ export default {
     configureDatabase(env);
     const path = new URL(request.url).pathname;
     if (path.startsWith("/api/") || path === "/api") {
-      return expressWorker(request, env, ctx);
+      return expressWorker.fetch(request, env, ctx);
     }
     return env.ASSETS.fetch(request);
   },
