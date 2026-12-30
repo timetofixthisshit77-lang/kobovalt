@@ -1,7 +1,8 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
-import type { MySql2Database } from "drizzle-orm/mysql2";
 
 // The managed database closes a connection after about 340 seconds without
 // traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
@@ -24,7 +25,7 @@ function isReadStatement(query: unknown): boolean {
 // self-signed certificate; loopback never leaves the machine. Without TLS, MySQL
 // asks for a full password exchange after every restart, which mysql2 refuses
 // unless it may fetch the server's public key. Every other host keeps
-// certificate-verified TLS 1.2 or newer (TiDB Cloud requires it).
+// certificate-verified TLS 1.2 or newer.
 export function databaseTls(
   uri: string,
 ): { ssl: { minVersion: "TLSv1.2" } } | { allowPublicKeyRetrieval: true } {
@@ -35,34 +36,18 @@ export function databaseTls(
     : { ssl: { minVersion: "TLSv1.2" } };
 }
 
-type Database = MySql2Database;
-
-async function createDb(uri: string): Promise<Database> {
-  // Cloudflare Workers use TiDB's HTTPS driver; this avoids unsupported
-  // MySQL TCP/TLS handshakes while retaining the existing Drizzle queries.
-  if (process.env.DB_DRIVER === "tidb-serverless") {
-    const [{ connect }, { drizzle }] = await Promise.all([
-      import("@tidbcloud/serverless"),
-      import("drizzle-orm/tidb-serverless"),
-    ]);
-    const client = connect({ url: uri });
-    return drizzle({ client }) as unknown as Database;
-  }
-
-  // Traditional MySQL driver for local and Node.js deployments.
-  const [{ default: mysql }, { drizzle }] = await Promise.all([
-    import("mysql2/promise"),
-    import("drizzle-orm/mysql2"),
-  ]);
+function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
     ...databaseTls(uri),
     connectionLimit: 10,
+    // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,
     idleTimeout: IDLE_TIMEOUT_MS,
   });
 
-  // Retry reads once after a dropped connection; never retry writes.
+  // Retry a read once on another connection when its connection was lost.
+  // Writes are not retried: a lost connection cannot tell whether they applied.
   for (const method of ["query", "execute"] as const) {
     const run = pool[method].bind(pool) as (...args: unknown[]) => Promise<unknown>;
     const runWithRetry = async (...args: unknown[]) => {
@@ -75,16 +60,17 @@ async function createDb(uri: string): Promise<Database> {
     };
     Object.assign(pool, { [method]: runWithRetry });
   }
+
   return drizzle(pool);
 }
 
-let _db: Database | null = null;
+let _db: ReturnType<typeof createDb> | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = await createDb(process.env.DATABASE_URL);
+      _db = createDb(process.env.DATABASE_URL);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
