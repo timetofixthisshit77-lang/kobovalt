@@ -4,9 +4,6 @@
   "main": "server/cloudflare.ts",
   "compatibility_date": "2026-12-28",
   "compatibility_flags": ["nodejs_compat"],
-  "build": {
-    "command": "npx -y pnpm@10.18.0 build:static"
-  },
   "assets": {
     "directory": "./dist/public",
     "binding": "ASSETS",
