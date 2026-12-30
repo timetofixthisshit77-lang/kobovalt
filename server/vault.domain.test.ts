@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calculateTracking, DAYS, DEFAULT_PLANS, type Vault } from "../shared/vault";
 import { paymentWebhook } from "./vault.webhook";
-import { MATURITY_INTERVAL_MS, startMaturityWorker } from "./vault.worker";
+import { startMaturityWorker } from "./vault.worker";
+
+const MATURITY_INTERVAL_MS = 15_000; // the old polling period; nothing may repeat on it
 
 const vault: Vault = { id: "sample", days: 28, name: "Sample", amount: 25000, payout: 27000, startTime: 1000, unlockTime: 1000 + 28 * 86_400_000, status: "active" };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });

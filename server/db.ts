@@ -21,18 +21,25 @@ function isReadStatement(query: unknown): boolean {
   return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
-function createDb(uri: string) {
-  // Railway's private internal MySQL endpoint uses its platform network
-  // and may present a self-signed certificate. Do not force TLS there.
-  // External database endpoints (including TiDB Cloud) must use TLS 1.2+.
-  const hostname = new URL(uri).hostname.toLowerCase();
-  const ssl = hostname.endsWith(".railway.internal")
-    ? undefined
-    : { minVersion: "TLSv1.2" as const };
+// Railway's private network is already encrypted and its MySQL presents a
+// self-signed certificate; loopback never leaves the machine. Without TLS, MySQL
+// asks for a full password exchange after every restart, which mysql2 refuses
+// unless it may fetch the server's public key. Every other host keeps
+// certificate-verified TLS 1.2 or newer.
+export function databaseTls(
+  uri: string,
+): { ssl: { minVersion: "TLSv1.2" } } | { allowPublicKeyRetrieval: true } {
+  const host = URL.canParse(uri) ? new URL(uri).hostname.toLowerCase() : "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(host);
+  return local || host.endsWith(".railway.internal")
+    ? { allowPublicKeyRetrieval: true }
+    : { ssl: { minVersion: "TLSv1.2" } };
+}
 
+function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
-    ...(ssl ? { ssl } : {}),
+    ...databaseTls(uri),
     connectionLimit: 10,
     // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,

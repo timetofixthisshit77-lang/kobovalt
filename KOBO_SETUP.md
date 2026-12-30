@@ -38,7 +38,7 @@ The initial catalog contains ten terms: 14, 28, 45, 60, 90, 120, 150, 180, 270 a
 
 For an existing legacy settings row, `pnpm exec tsx scripts/upgrade-packages.ts` explicitly normalizes its saved package fields and adds the missing 14/150-day defaults once. Modern custom or empty catalogs are not repopulated. This operation changes package configuration only, not wallets or vault snapshots.
 
-Top-up funding and matured payouts are separate balances. A funded lock starts immediately. Daily accrual and countdowns are informational: only the backend unlocks money. A native worker reconciles matured vaults every 15 seconds and on restart; reads and spending also reconcile due vaults. Transactions and unique ledger keys prevent double spending or duplicate maturity credits. An inactive server catches up when it resumes. Payouts cannot be reinvested; the minimum withdrawal is UGX 5,000. Deposits and withdrawals go through admin approval queues.
+Top-up funding and matured payouts are separate balances. A funded lock starts immediately. Daily accrual and countdowns are informational: only the backend unlocks money. Matured vaults are settled when the server starts, when an account is read or spent from, and when the admin overview is opened; there is no background timer, so an idle app can sleep. Transactions and unique ledger keys prevent double spending or duplicate maturity credits. An inactive server catches up when it resumes. Payouts cannot be reinvested; the minimum withdrawal is UGX 5,000. Deposits and withdrawals go through admin approval queues.
 
 ## Direct Mobile Money and manual approvals
 

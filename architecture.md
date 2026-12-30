@@ -10,7 +10,7 @@ Use a luxury Obsidian & Gold fintech system: #09090B/#0E0F12 canvas, #141519 mat
 
 Packages have stable IDs independent of duration, editable name/tagline/tier/days/amount/full-term interest rate/enabled fields. The server canonically calculates whole-UGX payout and accepts a variable package array; catalog only publishes enabled packages. Lock confirmations send package ID and reviewed duration/amount/payout; server compares fresh settings before debit, and idempotent retries return original snapshots. Package deletion does not delete a user's vault. Existing transactional locks, ledger keys, balance caps remain in force.
 
-Funds are separated into top-up and matured payout balances. Vaults are funded from the top-up balance only. Payouts are non-reinvestable. Native periodic/restart/on-access reconciliation settles once, defers payouts that exceed available balance headroom, and isolates owner failures. Client accrual cannot grant spendable funds.
+Funds are separated into top-up and matured payout balances. Vaults are funded from the top-up balance only. Payouts are non-reinvestable. Startup and on-access reconciliation (no background timer) settles once, defers payouts that exceed available balance headroom, and isolates owner failures. Client accrual cannot grant spendable funds.
 
 ## Payment boundaries
 
